@@ -6,10 +6,17 @@ load_dotenv()
 
 
 class Config:
-    DATABASE_URL = os.getenv(
+    _DATABASE_URL = os.getenv(
         "DATABASE_URL",
         "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/study_planner",
     )
+    # Render and other hosts give a URL without the psycopg driver name.
+    # Add the driver so SQLAlchemy uses psycopg 3.
+    if _DATABASE_URL.startswith("postgres://"):
+        _DATABASE_URL = _DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+    elif _DATABASE_URL.startswith("postgresql://") and "+" not in _DATABASE_URL.split("://", 1)[0]:
+        _DATABASE_URL = _DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+    DATABASE_URL = _DATABASE_URL
     SQLALCHEMY_DATABASE_URI = DATABASE_URL
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     DEFAULT_SECRET_KEY = "dev-secret-change-me"
