@@ -1,173 +1,203 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { apiDelete, apiGet, apiPost, apiPut } from "./services/api";
+import { WEEKDAYS, formatDate, formatLongDate, todayStr } from "./utils/date";
+import { Card, Loader, ErrorAlert, EmptyState, SessionModal } from "./components/ui";
 
-const COLORS = {
-  bg: "#0d0d14",
-  surface: "#13101f",
-  card: "#1a1428",
-  border: "#2d1f45",
-  accent: "#c084fc",
-  accentHover: "#d8b4fe",
-  pink: "#f472b6",
-  green: "#34d399",
-  amber: "#fbbf24",
-  red: "#f87171",
-  text: "#f0e8ff",
-  muted: "#9d7ec0",
-  gradientA: "#c084fc",
-  gradientB: "#f472b6",
-};
-
-const MOTIVATIONAL_QUOTES = [
-  "The secret of getting ahead is getting started. 🚀",
-  "Small steps every day lead to big results. 💪",
-  "You don't have to be great to start, but you have to start to be great. ✨",
-  "Study hard in silence, let success make the noise. 🔥",
-  "Every expert was once a beginner. Keep going! 🌟",
+const COLORS = ["#c084fc", "#f472b6", "#fb923c", "#34d399", "#38bdf8", "#facc15", "#f87171"];
+const MOODS = [
+  { key: "tired", label: "Tired", emoji: "😴", desc: "Today at 60%" },
+  { key: "normal", label: "Normal", emoji: "😊", desc: "Today at 100%" },
+  { key: "focused", label: "Focused", emoji: "🧠", desc: "Today at 130%" },
 ];
 
-function getTodayStr() {
-  return new Date().toISOString().split("T")[0];
+function emptySubject(index) {
+  return {
+    name: "", difficulty: 3, hours_per_day: 1, importance: 1,
+    color: COLORS[index % COLORS.length], prerequisites: [],
+  };
 }
 
-function daysBetween(d1, d2) {
-  return Math.ceil((new Date(d2) - new Date(d1)) / 86400000);
-}
-
-function distributeHours(subjects, totalDays, revisionBuffer) {
-  const effectiveDays = Math.max(1, totalDays - revisionBuffer);
-  const totalWeight = subjects.reduce((s, sub) => s + sub.difficulty, 0);
-  return subjects.map((sub) => ({
-    ...sub,
-    dailyHours: Math.max(0.5, ((sub.difficulty / totalWeight) * sub.hoursPerDay * effectiveDays) / effectiveDays),
-    totalHours: Math.round((sub.difficulty / totalWeight) * sub.hoursPerDay * effectiveDays * 10) / 10,
-  }));
-}
-
-function generatePlan(exams) {
-  const today = getTodayStr();
-  const plan = {};
-  exams.forEach((exam) => {
-    const days = daysBetween(today, exam.date);
-    if (days <= 0) return;
-    const distributed = distributeHours(exam.subjects, days, exam.revisionBuffer);
-    for (let i = 0; i < days; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() + i);
-      const key = d.toISOString().split("T")[0];
-      if (!plan[key]) plan[key] = [];
-      const isRevision = i >= days - exam.revisionBuffer;
-      distributed.forEach((sub) => {
-        plan[key].push({
-          subject: sub.name,
-          exam: exam.name,
-          hours: isRevision ? sub.dailyHours * 1.2 : sub.dailyHours,
-          type: isRevision ? "revision" : "study",
-          color: sub.color,
-        });
-      });
-    }
-  });
-  return Object.fromEntries(Object.entries(plan).sort(([a], [b]) => a.localeCompare(b)));
-}
-
-const SUBJECT_COLORS = ["#c084fc", "#f472b6", "#fb923c", "#34d399", "#38bdf8", "#facc15", "#a78bfa", "#f87171"];
-
-function saveToStorage(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
-}
-
-function loadFromStorage(key, fallback) {
-  try {
-    const stored = localStorage.getItem(key);
-    return stored ? JSON.parse(stored) : fallback;
-  } catch (e) { return fallback; }
-}
-
-// ── PLAN VIEWER (shared between current and past plans) ──
-function PlanViewer({ plan, label }) {
-  const [selectedDay, setSelectedDay] = useState(() => {
-    const today = getTodayStr();
-    const days = Object.keys(plan);
-    return days.includes(today) ? today : days[0] || null;
-  });
-
-  const planDays = Object.keys(plan);
-  const selectedTasks = selectedDay ? plan[selectedDay] || [] : [];
-  const totalHoursDay = selectedTasks.reduce((s, t) => s + t.hours, 0).toFixed(1);
-
-  if (planDays.length === 0) {
-    return (
-      <div style={{ color: COLORS.muted, textAlign: "center", padding: 40, fontSize: 13 }}>
-        No sessions in this plan.
+function SubjectRow({ exam, index, onChange, onRemove }) {
+  const sub = exam.subjects[index];
+  const others = exam.subjects.filter((_, i) => i !== index && _.name.trim()).map((s) => s.name);
+  const togglePrereq = (name) => {
+    const has = (sub.prerequisites || []).includes(name);
+    const next = has
+      ? sub.prerequisites.filter((p) => p !== name)
+      : [...(sub.prerequisites || []), name];
+    onChange({ prerequisites: next });
+  };
+  return (
+    <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, marginBottom: 10 }}>
+      <div className="row" style={{ gap: 10 }}>
+        <span className="dot" style={{ background: sub.color, width: 10, height: 10 }} />
+        <input placeholder="Subject name" value={sub.name} onChange={(e) => onChange({ name: e.target.value })} style={{ width: 160 }} />
+        <span className="field-label" style={{ margin: 0 }}>DIFFICULTY</span>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} className="btn btn-sm" onClick={() => onChange({ difficulty: n })}
+            style={{
+              width: 26, padding: "3px 0",
+              background: n <= sub.difficulty ? "linear-gradient(135deg, var(--accent), var(--accent-2))" : "var(--border)",
+              color: n <= sub.difficulty ? "#fff" : "var(--muted)",
+            }}>{n}</button>
+        ))}
+        <span className="field-label" style={{ margin: 0 }}>HRS/DAY</span>
+        <input type="number" min={0.25} max={8} step={0.25} value={sub.hours_per_day}
+          onChange={(e) => onChange({ hours_per_day: e.target.value })} style={{ width: 64 }} />
+        <span className="field-label" style={{ margin: 0 }}>IMPORTANCE</span>
+        <input type="number" min={0.5} max={3} step={0.5} value={sub.importance}
+          onChange={(e) => onChange({ importance: e.target.value })} style={{ width: 60 }} title="Topic importance (0.5 to 3)" />
+        <button className="btn-danger" onClick={onRemove} title="Remove subject">✕</button>
       </div>
-    );
-  }
+      {others.length > 0 && (
+        <div className="row small muted" style={{ marginTop: 8, gap: 6 }}>
+          <span>Needs first:</span>
+          {others.map((name) => (
+            <button key={name} className="btn-ghost btn-sm"
+              onClick={() => togglePrereq(name)}
+              style={(sub.prerequisites || []).includes(name) ? { borderColor: "var(--accent)", color: "var(--accent)" } : {}}>
+              {(sub.prerequisites || []).includes(name) ? "✓ " : ""}{name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExamEditor({ exam, onSave, onDelete, saving }) {
+  const [draft, setDraft] = useState(exam);
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const setSubject = (index, patch) => setDraft((d) => ({
+    ...d,
+    subjects: d.subjects.map((s, i) => (i === index ? { ...s, ...patch } : s)),
+  }));
 
   return (
-    <div style={{ display: "flex", height: "calc(100vh - 130px)" }}>
-      {/* Sidebar */}
-      <div style={{ width: 200, borderRight: `1px solid ${COLORS.border}`, padding: 16, overflowY: "auto", flexShrink: 0, background: "#0f0b1a" }}>
-        <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 12, letterSpacing: 1 }}>SCHEDULE</div>
-        {planDays.map((day) => {
-          const d = new Date(day + "T00:00:00");
-          const isToday = day === getTodayStr();
-          const hrs = (plan[day] || []).reduce((s, t) => s + t.hours, 0).toFixed(1);
+    <Card style={{ marginBottom: 14 }}>
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <div className="row">
+          <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Exam name" style={{ width: 200 }} />
+          <input type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} />
+          <span className="field-label" style={{ margin: 0 }}>REVISION BUFFER (days)</span>
+          <input type="number" min={0} max={14} value={draft.revision_buffer}
+            onChange={(e) => set({ revision_buffer: Number(e.target.value) })} style={{ width: 60 }} />
+        </div>
+        <div className="row">
+          <button className="btn btn-sm" onClick={() => onSave(draft)} disabled={saving}>
+            {saving ? "Saving..." : draft.id ? "Save changes" : "Add exam"}
+          </button>
+          {draft.id && <button className="btn-danger" onClick={() => onDelete(draft.id)} title="Delete exam">🗑</button>}
+        </div>
+      </div>
+      <div className="card-title" style={{ marginBottom: 8 }}>SUBJECTS</div>
+      {draft.subjects.map((_, index) => (
+        <SubjectRow key={index} exam={draft} index={index}
+          onChange={(patch) => setSubject(index, patch)}
+          onRemove={() => set(({ subjects: draft.subjects.filter((__, i) => i !== index) }))} />
+      ))}
+      <button className="btn-ghost btn-sm" onClick={() => set({ subjects: [...draft.subjects, emptySubject(draft.subjects.length)] })}>
+        + Add subject
+      </button>
+    </Card>
+  );
+}
+
+function PlanViewer({ plan, onStart, onLog, onMissed, backlog }) {
+  const days = Object.keys(plan);
+  const [selectedDay, setSelectedDay] = useState(() => (days.includes(todayStr()) ? todayStr() : days[0] || null));
+  const sessions = selectedDay ? plan[selectedDay] || [] : [];
+
+  useEffect(() => {
+    if (selectedDay && !plan[selectedDay]) {
+      setSelectedDay(days.includes(todayStr()) ? todayStr() : days[0] || null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan]);
+
+  if (days.length === 0) {
+    return <EmptyState icon="📅" title="No plan yet" text="Add exams and click Generate Plan." />;
+  }
+
+  const dayTotal = sessions.reduce((sum, s) => sum + s.hours, 0);
+
+  return (
+    <div className="split">
+      <div className="sidebar">
+        <div className="card-title">SCHEDULE</div>
+        {days.map((day) => {
+          const hours = (plan[day] || []).reduce((sum, s) => sum + s.hours, 0);
+          const isToday = day === todayStr();
           return (
-            <button key={day}
-              className={`day-btn ${selectedDay === day ? "active" : ""} ${isToday ? "today" : ""}`}
+            <button key={day} className={`day-btn ${selectedDay === day ? "active" : ""} ${isToday ? "today" : ""}`}
               onClick={() => setSelectedDay(day)}>
-              <div style={{ fontWeight: 500 }}>{d.toLocaleDateString("en", { month: "short", day: "numeric" })}</div>
-              <div style={{ fontSize: 10, opacity: 0.7 }}>{hrs}h · {(plan[day] || []).length} sessions</div>
-              {isToday && <div style={{ fontSize: 9, color: COLORS.green, marginTop: 2 }}>TODAY</div>}
+              <div style={{ fontWeight: 500 }}>{formatDate(day)}</div>
+              <div className="small" style={{ opacity: 0.75 }}>{hours.toFixed(2)}h · {(plan[day] || []).length} sessions</div>
+              {isToday && <div style={{ fontSize: 9, color: "var(--green)", marginTop: 2 }}>TODAY</div>}
             </button>
           );
         })}
+        {backlog.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div className="card-title">UNFINISHED SESSIONS</div>
+            {backlog.map((item, i) => (
+              <div key={i} className="small" style={{ marginBottom: 8, color: "var(--amber)" }}>
+                {item.subject} · {item.date} · {item.hours}h
+                <button className="btn-ghost btn-sm" style={{ marginTop: 4 }} onClick={() => onMissed(item.date, item.subject, item.hours)}>
+                  Reschedule
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Day Detail */}
-      <div style={{ flex: 1, padding: "28px 36px", overflowY: "auto" }}>
+      <div className="content">
         {selectedDay && (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
+            <div className="row between" style={{ marginBottom: 18 }}>
               <div>
-                <h2 style={{ fontFamily: "'Fraunces', serif", fontSize: 22, fontStyle: "italic", background: `linear-gradient(135deg, ${COLORS.gradientA}, ${COLORS.gradientB})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-                  {new Date(selectedDay + "T00:00:00").toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}
-                </h2>
-                <p style={{ fontSize: 11, color: COLORS.muted, marginTop: 4 }}>{totalHoursDay} total hours · {selectedTasks.length} sessions planned</p>
+                <h2 className="mono-title" style={{ fontSize: 21 }}>{formatLongDate(selectedDay)}</h2>
+                <div className="small muted">{dayTotal.toFixed(2)} total hours · {sessions.length} sessions planned</div>
               </div>
               <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: 32, fontWeight: 700, background: `linear-gradient(135deg, ${COLORS.gradientA}, ${COLORS.gradientB})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-                  {totalHoursDay}
-                </div>
-                <div style={{ fontSize: 10, color: COLORS.muted }}>HOURS</div>
+                <div className="mono-title" style={{ fontSize: 30, fontWeight: 700, color: "var(--accent)" }}>{dayTotal.toFixed(2)}</div>
+                <div className="small muted">HOURS</div>
               </div>
             </div>
 
-            {selectedTasks.length === 0 && <div style={{ color: COLORS.muted, fontSize: 13 }}>No sessions for this day.</div>}
+            {sessions.length === 0 && <div className="muted small">No sessions for this day.</div>}
 
-            {selectedTasks.map((task, i) => (
-              <div key={i} style={{ display: "flex", gap: 16, marginBottom: 14 }} className="fade-in">
-                <div style={{ width: 3, background: task.color, borderRadius: 2, alignSelf: "stretch", flexShrink: 0 }} />
-                <div style={{ flex: 1, background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: "14px 18px", transition: "border-color 0.2s, transform 0.2s" }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = task.color; e.currentTarget.style.transform = "translateX(4px)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.border; e.currentTarget.style.transform = "translateX(0)"; }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+            {sessions.map((task, i) => (
+              <div key={i} style={{ display: "flex", gap: 14, marginBottom: 12 }} className="fade-in">
+                <div style={{ width: 3, background: task.color, borderRadius: 2, flexShrink: 0 }} />
+                <div style={{ flex: 1, background: "var(--card)", border: "1px solid var(--border)", borderRadius: 10, padding: "12px 16px" }}>
+                  <div className="row between">
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 600 }}>{task.subject}</div>
-                      <div style={{ fontSize: 11, color: COLORS.muted, marginTop: 3 }}>for: {task.exam}</div>
+                      <div className="row" style={{ gap: 8 }}>
+                        <strong style={{ fontSize: 14 }}>{task.subject}</strong>
+                        <span className={`tag ${task.type === "revision" ? "tag-revision" : "tag-study"}`}>{task.type}</span>
+                        {task.crash_mode && <span className="tag tag-crash">crash mode</span>}
+                        {task.review_interval && <span className="tag tag-revision">spaced review {task.review_interval}d</span>}
+                        {task.rescheduled && <span className="tag tag-live">rescheduled</span>}
+                        {task.mood && task.mood !== "normal" && <span className="tag tag-revision">{task.mood} day</span>}
+                      </div>
+                      <div className="small muted" style={{ marginTop: 4 }}>for: {task.exam} · priority {task.priority}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: task.color }}>{task.hours.toFixed(1)}h</div>
-                      <span className="tag" style={{
-                        background: task.type === "revision" ? COLORS.amber + "22" : COLORS.accent + "22",
-                        color: task.type === "revision" ? COLORS.amber : COLORS.accent,
-                        border: `1px solid ${task.type === "revision" ? COLORS.amber : COLORS.accent}44`,
-                        marginTop: 4, display: "block",
-                      }}>{task.type}</span>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: task.color }}>{task.hours}h</div>
                     </div>
                   </div>
-                  <div style={{ marginTop: 12, height: 3, background: COLORS.border, borderRadius: 2 }}>
-                    <div style={{ height: "100%", width: `${Math.min(100, (task.hours / 4) * 100)}%`, background: task.color, borderRadius: 2, transition: "width 0.6s ease" }} />
+                  <div className="row" style={{ marginTop: 10, gap: 6 }}>
+                    <button className="btn btn-sm" onClick={() => onStart({ subject: task.subject, exam: task.exam, hours: task.hours, type: task.type, date: selectedDay })}>
+                      ▶ Start session
+                    </button>
+                    <button className="btn-ghost btn-sm" onClick={() => onLog({ subject: task.subject, exam: task.exam, planned_hours: task.hours, completed_hours: task.hours, session_type: task.type })}>
+                      Log session
+                    </button>
+                    <button className="btn-ghost btn-sm" onClick={() => onMissed(selectedDay, task.subject, task.hours)}>
+                      Mark missed
+                    </button>
                   </div>
                 </div>
               </div>
@@ -179,305 +209,308 @@ function PlanViewer({ plan, label }) {
   );
 }
 
-export default function StudyPlanner() {
-  const [view, setView] = useState("setup"); // setup | plan | history
-  const [exams, setExams] = useState(() => loadFromStorage("sp_exams", []));
-  const [plan, setPlan] = useState(() => loadFromStorage("sp_plan", {}));
-  const [pastPlans, setPastPlans] = useState(() => loadFromStorage("sp_past_plans", []));
-  const [selectedPast, setSelectedPast] = useState(null);
-  const [newExam, setNewExam] = useState({ name: "", date: "", revisionBuffer: 2 });
-  const [addingExam, setAddingExam] = useState(false);
-  const [quote] = useState(MOTIVATIONAL_QUOTES[Math.floor(Math.random() * MOTIVATIONAL_QUOTES.length)]);
-  const [savedMsg, setSavedMsg] = useState("");
+export default function StudyPlanner({ startTask, dataChanged, goTo }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [exams, setExams] = useState([]);
+  const [availability, setAvailability] = useState({});
+  const [timetable, setTimetable] = useState([]);
+  const [plan, setPlan] = useState({});
+  const [planId, setPlanId] = useState(null);
+  const [view, setView] = useState("setup");
+  const [mood, setMood] = useState("normal");
+  const [generating, setGenerating] = useState(false);
+  const [savingExam, setSavingExam] = useState(false);
+  const [slot, setSlot] = useState({ weekday: 0, start_time: "09:00", end_time: "15:00", label: "College" });
+  const [modalTask, setModalTask] = useState(null);
+  const [missedTask, setMissedTask] = useState(null);
 
-  useEffect(() => { saveToStorage("sp_exams", exams); }, [exams]);
-  useEffect(() => { saveToStorage("sp_plan", plan); }, [plan]);
-  useEffect(() => { saveToStorage("sp_past_plans", pastPlans); }, [pastPlans]);
-
-  const handleGeneratePlan = () => {
-    const newPlan = generatePlan(exams);
-    setPlan(newPlan);
-
-    // Save snapshot to past plans
-    const snapshot = {
-      id: Date.now(),
-      createdAt: new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
-      exams: exams.map(e => e.name),
-      totalDays: Object.keys(newPlan).length,
-      plan: newPlan,
-    };
-    setPastPlans(prev => [snapshot, ...prev].slice(0, 20)); // keep last 20
-
-    setView("plan");
-    setSavedMsg("✓ Plan saved!");
-    setTimeout(() => setSavedMsg(""), 2500);
+  const flash = (text) => {
+    setMessage(text);
+    setTimeout(() => setMessage(""), 3500);
   };
 
-  const deletePastPlan = (id) => {
-    setPastPlans(prev => prev.filter(p => p.id !== id));
-    if (selectedPast?.id === id) setSelectedPast(null);
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [examRes, availRes, ttRes, planRes] = await Promise.all([
+        apiGet("/exams"), apiGet("/availability"), apiGet("/timetable"), apiGet("/plan/current"),
+      ]);
+      setExams(examRes.exams);
+      setAvailability(availRes.availability);
+      setTimetable(ttRes.timetable);
+      setPlan(planRes.plan || {});
+      setPlanId(planRes.plan_id);
+      if (planRes.plan_id) setView("plan");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const clearAll = () => {
-    if (window.confirm("Clear all exams, plans and history? This cannot be undone.")) {
-      setExams([]); setPlan({}); setPastPlans([]); setSelectedPast(null);
-      localStorage.removeItem("sp_exams");
-      localStorage.removeItem("sp_plan");
-      localStorage.removeItem("sp_past_plans");
-      setView("setup");
+  useEffect(() => { load(); }, [load]);
+
+  const saveExam = async (draft) => {
+    if (!draft.name.trim() || !draft.date) {
+      flash("Exam needs a name and a date.");
+      return;
+    }
+    setSavingExam(true);
+    try {
+      const payload = {
+        name: draft.name,
+        date: draft.date,
+        revision_buffer: Number(draft.revision_buffer) || 0,
+        subjects: draft.subjects
+          .filter((s) => s.name.trim())
+          .map((s) => ({
+            name: s.name.trim(),
+            difficulty: Number(s.difficulty),
+            hours_per_day: Number(s.hours_per_day),
+            color: s.color,
+            importance: Number(s.importance) || 1,
+            prerequisites: (s.prerequisites || []).filter((p) => p !== s.name.trim()),
+          })),
+      };
+      if (draft.id) await apiPut(`/exams/${draft.id}`, payload);
+      else await apiPost("/exams", payload);
+      flash("Exam saved.");
+      load();
+      dataChanged();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSavingExam(false);
     }
   };
 
-  const addSubjectToExam = (examId) => {
-    setExams(prev => prev.map(e => e.id === examId ? {
-      ...e, subjects: [...e.subjects, { name: "", difficulty: 3, hoursPerDay: 1, color: SUBJECT_COLORS[e.subjects.length % SUBJECT_COLORS.length] }]
-    } : e));
+  const deleteExam = async (id) => {
+    if (!window.confirm("Delete this exam and its subjects?")) return;
+    try {
+      await apiDelete(`/exams/${id}`);
+      load();
+      dataChanged();
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
-  const updateSubject = (examId, idx, field, val) => {
-    setExams(prev => prev.map(e => e.id === examId ? {
-      ...e, subjects: e.subjects.map((s, i) => i === idx ? { ...s, [field]: field === "name" ? val : Number(val) } : s)
-    } : e));
+  const saveAvailability = async () => {
+    try {
+      const res = await apiPut("/availability", { availability });
+      setAvailability(res.availability);
+      flash("Daily study hours saved.");
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
-  const removeSubject = (examId, idx) => {
-    setExams(prev => prev.map(e => e.id === examId ? { ...e, subjects: e.subjects.filter((_, i) => i !== idx) } : e));
+  const addSlot = async () => {
+    try {
+      await apiPost("/timetable", { ...slot, weekday: Number(slot.weekday) });
+      setSlot({ ...slot, label: slot.label });
+      const res = await apiGet("/timetable");
+      setTimetable(res.timetable);
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
-  const updateExam = (id, field, val) => {
-    setExams(prev => prev.map(e => e.id === id ? { ...e, [field]: val } : e));
+  const removeSlot = async (id) => {
+    try {
+      await apiDelete(`/timetable/${id}`);
+      setTimetable((prev) => prev.filter((s) => s.id !== id));
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
-  const removeExam = (id) => setExams(prev => prev.filter(e => e.id !== id));
-
-  const confirmAddExam = () => {
-    if (!newExam.name || !newExam.date) return;
-    setExams(prev => [...prev, { id: Date.now(), ...newExam, revisionBuffer: Number(newExam.revisionBuffer), subjects: [] }]);
-    setNewExam({ name: "", date: "", revisionBuffer: 2 });
-    setAddingExam(false);
+  const generate = async () => {
+    setGenerating(true);
+    setError("");
+    try {
+      const res = await apiPost("/plan/generate", { mood });
+      setPlan(res.plan);
+      setPlanId(res.plan_id);
+      setView("plan");
+      flash(`Plan saved: ${res.total_days_planned} days, ${res.total_hours} total hours.`);
+      dataChanged();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setGenerating(false);
+    }
   };
+
+  const rescheduleMissed = async (date, subject, missedHours) => {
+    if (!planId) {
+      setError("Generate a plan first.");
+      return;
+    }
+    try {
+      const res = await apiPost("/plan/reschedule", { date, subject, missed_hours: missedHours });
+      setPlan(res.plan);
+      setMissedTask(null);
+      flash(res.unplaced_hours > 0
+        ? `Rescheduled ${res.rescheduled_hours}h. ${res.unplaced_hours}h did not fit in the remaining free time.`
+        : `Rescheduled ${res.rescheduled_hours}h across the next days.`);
+      dataChanged();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  if (loading) return <Loader label="Loading planner..." />;
+
+  const backlog = [];
+  const today = todayStr();
+  Object.entries(plan).forEach(([day, sessions]) => {
+    if (day < today) {
+      sessions.forEach((s) => {
+        if (!s.missed && !s.completed) backlog.push({ date: day, subject: s.subject, hours: s.hours });
+      });
+    }
+  });
 
   return (
-    <div style={{ minHeight: "100vh", background: COLORS.bg, color: COLORS.text, fontFamily: "'DM Mono', 'Courier New', monospace" }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,400&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${COLORS.border}; border-radius: 2px; }
-        .btn { cursor: pointer; border: none; border-radius: 8px; font-family: inherit; font-size: 12px; transition: all 0.2s; }
-        .btn-primary { background: linear-gradient(135deg, ${COLORS.gradientA}, ${COLORS.gradientB}); color: white; padding: 8px 18px; font-weight: 600; }
-        .btn-primary:hover { opacity: 0.88; transform: translateY(-1px); }
-        .btn-ghost { background: transparent; color: ${COLORS.muted}; padding: 6px 12px; border: 1px solid ${COLORS.border}; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 12px; transition: all 0.15s; }
-        .btn-ghost:hover { border-color: ${COLORS.accent}; color: ${COLORS.accent}; }
-        .btn-danger { background: transparent; color: ${COLORS.red}; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 12px; }
-        .btn-danger:hover { border-color: ${COLORS.red}; }
-        input { background: ${COLORS.surface}; border: 1px solid ${COLORS.border}; color: ${COLORS.text}; border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 12px; outline: none; transition: border-color 0.15s; }
-        input:focus { border-color: ${COLORS.accent}; }
-        input::placeholder { color: ${COLORS.muted}; }
-        .day-btn { cursor: pointer; padding: 8px 10px; border-radius: 8px; background: transparent; border: 1px solid ${COLORS.border}; font-family: inherit; font-size: 11px; color: ${COLORS.muted}; transition: all 0.15s; text-align: left; width: 100%; margin-bottom: 6px; }
-        .day-btn:hover { border-color: ${COLORS.accent}; color: ${COLORS.text}; }
-        .day-btn.active { background: linear-gradient(135deg, ${COLORS.gradientA}22, ${COLORS.gradientB}22); border-color: ${COLORS.accent}; color: ${COLORS.accent}; }
-        .day-btn.today { border-color: ${COLORS.green}; }
-        .tag { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 10px; font-weight: 600; }
-        .fade-in { animation: fadeIn 0.3s ease; }
-        @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
-        .quote-box { background: linear-gradient(135deg, ${COLORS.gradientA}18, ${COLORS.gradientB}10); border: 1px solid ${COLORS.gradientA}44; border-radius: 12px; padding: 14px 20px; margin-bottom: 24px; font-size: 13px; color: ${COLORS.accentHover}; font-style: italic; }
-        .nav-btn { cursor: pointer; padding: 7px 16px; border-radius: 8px; font-family: inherit; font-size: 11px; letter-spacing: 0.5px; border: 1px solid transparent; transition: all 0.15s; background: transparent; }
-        .nav-btn.active { background: ${COLORS.accent}22; border-color: ${COLORS.accent}44; color: ${COLORS.accent}; }
-        .nav-btn:not(.active) { color: ${COLORS.muted}; }
-        .nav-btn:not(.active):hover { color: ${COLORS.text}; border-color: ${COLORS.border}; }
-      `}</style>
+    <div>
+      {message && <div className="alert alert-success" style={{ margin: "12px 24px 0" }}>{message}</div>}
+      {error && <div style={{ padding: "12px 24px 0" }}><ErrorAlert message={error} onRetry={load} /></div>}
 
-      {/* Header */}
-      <div style={{ borderBottom: `1px solid ${COLORS.border}`, padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", background: "#0f0b1a" }}>
-        <div>
-          <h1 style={{ fontFamily: "'Fraunces', serif", fontSize: 22, fontWeight: 700, background: `linear-gradient(135deg, ${COLORS.gradientA}, ${COLORS.gradientB})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-            study_planner
-          </h1>
-          <p style={{ fontSize: 11, color: COLORS.muted, marginTop: 2 }}>AI-based time-distribution algorithm</p>
-        </div>
-
-        {/* Nav tabs */}
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          {savedMsg && <span style={{ fontSize: 11, color: COLORS.green, marginRight: 8 }}>{savedMsg}</span>}
-          <button className={`nav-btn ${view === "setup" ? "active" : ""}`} onClick={() => setView("setup")}>SETUP</button>
-          <button className={`nav-btn ${view === "plan" ? "active" : ""}`} onClick={() => setView("plan")}>CURRENT PLAN</button>
-          <button className={`nav-btn ${view === "history" ? "active" : ""}`} onClick={() => { setView("history"); setSelectedPast(null); }}>
-            PAST PLANS {pastPlans.length > 0 && <span style={{ background: COLORS.accent, color: "white", borderRadius: 20, padding: "1px 7px", fontSize: 9, marginLeft: 4 }}>{pastPlans.length}</span>}
-          </button>
-          <button className="btn btn-primary" onClick={handleGeneratePlan} style={{ marginLeft: 8 }}>GENERATE & SAVE →</button>
-          <button className="btn-danger" onClick={clearAll} title="Clear all data" style={{ fontSize: 16 }}>🗑</button>
-        </div>
-      </div>
-
-      {/* SETUP VIEW */}
-      {view === "setup" && (
-        <div style={{ maxWidth: 800, margin: "32px auto", padding: "0 24px" }} className="fade-in">
-          <div className="quote-box">✨ {quote}</div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-            <h2 style={{ fontFamily: "'Fraunces', serif", fontSize: 18, fontStyle: "italic" }}>Your Exams</h2>
-            <button className="btn-ghost" onClick={() => setAddingExam(true)}>+ Add Exam</button>
+      <div className="page page-wide">
+        <div className="page-head">
+          <div>
+            <div className="eyebrow">Planner</div>
+            <h1 className="page-title">Learning Schedule Plan</h1>
+            <p className="page-sub">Add your exams, free hours and classes. Then generate a plan that fits your time.</p>
           </div>
-
-          {addingExam && (
-            <div style={{ background: COLORS.card, border: `1px solid ${COLORS.accent}55`, borderRadius: 12, padding: 18, marginBottom: 16 }} className="fade-in">
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-                <div>
-                  <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 4, letterSpacing: 1 }}>EXAM NAME</div>
-                  <input placeholder="e.g. Physics Final" value={newExam.name} onChange={(e) => setNewExam({ ...newExam, name: e.target.value })} style={{ width: 200 }} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 4, letterSpacing: 1 }}>EXAM DATE</div>
-                  <input type="date" value={newExam.date} onChange={(e) => setNewExam({ ...newExam, date: e.target.value })} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 4, letterSpacing: 1 }}>REVISION BUFFER (days)</div>
-                  <input type="number" min={0} max={7} value={newExam.revisionBuffer} onChange={(e) => setNewExam({ ...newExam, revisionBuffer: e.target.value })} style={{ width: 80 }} />
-                </div>
-                <button className="btn btn-primary" onClick={confirmAddExam}>Add</button>
-                <button className="btn-ghost" onClick={() => setAddingExam(false)}>Cancel</button>
-              </div>
+          <div className="row">
+            <div className="nav-pill nav">
+              <button className={`nav-btn ${view === "setup" ? "active" : ""}`} onClick={() => setView("setup")}>Setup</button>
+              <button className={`nav-btn ${view === "plan" ? "active" : ""}`} onClick={() => setView("plan")}>Current plan</button>
             </div>
-          )}
+            <button className="btn" onClick={generate} disabled={generating || exams.length === 0}>
+              {generating ? "Generating..." : "Generate plan"}
+            </button>
+          </div>
+        </div>
+        <div className="row" style={{ marginBottom: 16 }}>
+          <span className="small muted">Today's mood:</span>
+          {MOODS.map((m) => (
+            <button key={m.key} className={`nav-btn ${mood === m.key ? "active" : ""}`} onClick={() => setMood(m.key)} title={m.desc}
+              style={{ border: "1px solid var(--border)", borderRadius: 999, background: mood === m.key ? "var(--ink)" : "transparent", color: mood === m.key ? "var(--ink-text)" : "var(--muted)" }}>
+              {m.emoji} {m.label}
+            </button>
+          ))}
+        </div>
 
-          {exams.length === 0 && (
-            <div style={{ color: COLORS.muted, textAlign: "center", padding: 56, fontSize: 13, border: `1px dashed ${COLORS.border}`, borderRadius: 14 }}>
-              <div style={{ fontSize: 32, marginBottom: 12 }}>📚</div>
-              No exams added yet.<br />
-              <span style={{ fontSize: 11 }}>Click "+ Add Exam" to get started.</span>
-            </div>
-          )}
-
-          {exams.map((exam) => {
-            const daysLeft = daysBetween(getTodayStr(), exam.date);
-            return (
-              <div key={exam.id} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 20, marginBottom: 14 }} className="fade-in">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
-                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                    <input value={exam.name} onChange={(e) => updateExam(exam.id, "name", e.target.value)} style={{ fontSize: 14, fontWeight: 500, width: 220 }} placeholder="Exam name" />
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <span style={{ fontSize: 10, color: COLORS.muted }}>DATE</span>
-                      <input type="date" value={exam.date} onChange={(e) => updateExam(exam.id, "date", e.target.value)} />
-                    </div>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <span style={{ fontSize: 10, color: COLORS.muted }}>BUFFER</span>
-                      <input type="number" min={0} max={7} value={exam.revisionBuffer} onChange={(e) => updateExam(exam.id, "revisionBuffer", Number(e.target.value))} style={{ width: 60 }} />
-                    </div>
-                    <span className="tag" style={{ background: daysLeft > 7 ? COLORS.green + "22" : COLORS.red + "22", color: daysLeft > 7 ? COLORS.green : COLORS.red, border: `1px solid ${daysLeft > 7 ? COLORS.green : COLORS.red}44` }}>
-                      {daysLeft > 0 ? `${daysLeft}d left` : "PAST"}
-                    </span>
-                  </div>
-                  <button className="btn-danger" onClick={() => removeExam(exam.id)}>✕</button>
-                </div>
-                <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 14 }}>
-                  <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 10, letterSpacing: 1 }}>SUBJECTS</div>
-                  {exam.subjects.map((sub, idx) => (
-                    <div key={idx} style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: sub.color, flexShrink: 0 }} />
-                      <input placeholder="Subject name..." value={sub.name} onChange={(e) => updateSubject(exam.id, idx, "name", e.target.value)} style={{ width: 170 }} />
-                      <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
-                        <span style={{ fontSize: 10, color: COLORS.muted }}>DIFFICULTY</span>
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <button key={n} onClick={() => updateSubject(exam.id, idx, "difficulty", n)}
-                            style={{ width: 22, height: 22, borderRadius: 5, border: "none", cursor: "pointer", fontSize: 9, background: n <= sub.difficulty ? `linear-gradient(135deg, ${COLORS.gradientA}, ${COLORS.gradientB})` : COLORS.border, color: "white", transition: "all 0.15s" }}>{n}</button>
-                        ))}
-                      </div>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <span style={{ fontSize: 10, color: COLORS.muted }}>HRS/DAY</span>
-                        <input type="number" min={0.5} max={8} step={0.5} value={sub.hoursPerDay} onChange={(e) => updateSubject(exam.id, idx, "hoursPerDay", e.target.value)} style={{ width: 65 }} />
-                      </div>
-                      <button className="btn-danger" onClick={() => removeSubject(exam.id, idx)}>✕</button>
+        {view === "setup" && (
+          <>
+            <div className="grid grid-2" style={{ marginBottom: 16 }}>
+              <Card title="DAILY STUDY AVAILABILITY (HOURS)">
+                <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10 }}>
+                  {WEEKDAYS.map((name, index) => (
+                    <div key={name}>
+                      <div className="field-label">{name.toUpperCase()}</div>
+                      <input type="number" min={0} max={16} step={0.5} style={{ width: "100%" }}
+                        value={availability[String(index)] ?? 3}
+                        onChange={(e) => setAvailability({ ...availability, [String(index)]: Number(e.target.value) })} />
                     </div>
                   ))}
-                  <button className="btn-ghost" onClick={() => addSubjectToExam(exam.id)} style={{ marginTop: 4, fontSize: 11 }}>+ Add Subject</button>
                 </div>
-              </div>
-            );
-          })}
+                <div className="row between" style={{ marginTop: 14 }}>
+                  <span className="small muted">We keep 10% of free time for rest.</span>
+                  <button className="btn btn-sm" onClick={saveAvailability}>Save hours</button>
+                </div>
+              </Card>
 
-          {exams.length > 0 && (
-            <div style={{ textAlign: "center", marginTop: 24 }}>
-              <button className="btn btn-primary" onClick={handleGeneratePlan} style={{ padding: "12px 32px", fontSize: 13 }}>
-                GENERATE & SAVE PLAN →
+              <Card title="CLASS TIMETABLE (COLLEGE HOURS)">
+                {timetable.length === 0 && <div className="small muted" style={{ marginBottom: 10 }}>No classes added. Add them so the planner avoids those hours.</div>}
+                {timetable.map((s) => (
+                  <div key={s.id} className="row between" style={{ padding: "6px 0", borderBottom: "1px solid var(--border)", fontSize: 12 }}>
+                    <span>{WEEKDAYS[s.weekday]} · {s.start_time}–{s.end_time} · <span className="muted">{s.label}</span></span>
+                    <button className="btn-danger" onClick={() => removeSlot(s.id)}>✕</button>
+                  </div>
+                ))}
+                <div className="row" style={{ marginTop: 12, gap: 8 }}>
+                  <select value={slot.weekday} onChange={(e) => setSlot({ ...slot, weekday: e.target.value })}>
+                    {WEEKDAYS.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                  </select>
+                  <input type="time" value={slot.start_time} onChange={(e) => setSlot({ ...slot, start_time: e.target.value })} />
+                  <input type="time" value={slot.end_time} onChange={(e) => setSlot({ ...slot, end_time: e.target.value })} />
+                  <input value={slot.label} onChange={(e) => setSlot({ ...slot, label: e.target.value })} placeholder="Label" style={{ width: 100 }} />
+                  <button className="btn btn-sm" onClick={addSlot}>+ Add class</button>
+                </div>
+              </Card>
+            </div>
+
+            <div className="row between" style={{ marginBottom: 12 }}>
+              <h2 className="mono-title" style={{ fontSize: 18 }}>Your Exams</h2>
+              <button className="btn-ghost" onClick={() => setExams([...exams, { id: null, name: "", date: "", revision_buffer: 2, subjects: [] }])}>
+                + Add exam
               </button>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* CURRENT PLAN VIEW */}
-      {view === "plan" && (
-        <div className="fade-in">
-          {Object.keys(plan).length === 0 ? (
-            <div style={{ textAlign: "center", padding: 60, color: COLORS.muted }}>
-              <div style={{ fontSize: 32, marginBottom: 12 }}>📅</div>
-              <div style={{ fontSize: 14, color: COLORS.text, marginBottom: 8 }}>No plan generated yet!</div>
-              <div style={{ fontSize: 12 }}>Go to Setup, add your exams and click "GENERATE & SAVE PLAN".</div>
-            </div>
-          ) : (
-            <PlanViewer plan={plan} label="Current Plan" />
-          )}
-        </div>
-      )}
-
-      {/* PAST PLANS VIEW */}
-      {view === "history" && (
-        <div style={{ display: "flex", height: "calc(100vh - 65px)" }} className="fade-in">
-
-          {/* Past plans list */}
-          <div style={{ width: 260, borderRight: `1px solid ${COLORS.border}`, padding: 16, overflowY: "auto", flexShrink: 0, background: "#0f0b1a" }}>
-            <div style={{ fontSize: 10, color: COLORS.muted, marginBottom: 14, letterSpacing: 1 }}>PAST TIMETABLES</div>
-
-            {pastPlans.length === 0 ? (
-              <div style={{ fontSize: 11, color: COLORS.muted, textAlign: "center", marginTop: 20 }}>
-                No past plans yet.<br />Generate a plan to save it here!
-              </div>
+            {exams.length === 0 ? (
+              <EmptyState icon="📚" title="No exams added yet" text="Click '+ Add exam'. Add a date, then add subjects with difficulty and hours per day." />
             ) : (
-              pastPlans.map((p) => (
-                <div key={p.id}
-                  onClick={() => setSelectedPast(p)}
-                  style={{
-                    padding: "12px 14px", borderRadius: 10, marginBottom: 8, cursor: "pointer",
-                    background: selectedPast?.id === p.id ? COLORS.accent + "18" : COLORS.card,
-                    border: `1px solid ${selectedPast?.id === p.id ? COLORS.accent : COLORS.border}`,
-                    transition: "all 0.15s",
-                  }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                    <div>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.text, marginBottom: 4 }}>
-                        {p.exams.join(", ").slice(0, 28)}{p.exams.join(", ").length > 28 ? "…" : ""}
-                      </div>
-                      <div style={{ fontSize: 10, color: COLORS.muted }}>{p.createdAt}</div>
-                      <div style={{ fontSize: 10, color: COLORS.accent, marginTop: 3 }}>{p.totalDays} days planned</div>
-                    </div>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); deletePastPlan(p.id); }}
-                      style={{ background: "transparent", border: "none", color: COLORS.red, cursor: "pointer", fontSize: 12, padding: "2px 4px" }}>✕</button>
-                  </div>
-                </div>
+              exams.map((exam, index) => (
+                <ExamEditor key={exam.id || `new-${index}`} exam={exam}
+                  onSave={saveExam} onDelete={deleteExam} saving={savingExam} />
               ))
             )}
-          </div>
 
-          {/* Selected past plan viewer */}
-          <div style={{ flex: 1, overflowY: "auto" }}>
-            {!selectedPast ? (
-              <div style={{ textAlign: "center", padding: 80, color: COLORS.muted }}>
-                <div style={{ fontSize: 40, marginBottom: 16 }}>📂</div>
-                <div style={{ fontSize: 14, color: COLORS.text, marginBottom: 8 }}>Select a past timetable</div>
-                <div style={{ fontSize: 12 }}>Click any plan on the left to view it.</div>
-              </div>
-            ) : (
-              <div>
-                <div style={{ padding: "16px 28px", borderBottom: `1px solid ${COLORS.border}`, display: "flex", alignItems: "center", gap: 12, background: "#0f0b1a" }}>
-                  <div style={{ fontSize: 18, }}>📂</div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{selectedPast.exams.join(", ")}</div>
-                    <div style={{ fontSize: 11, color: COLORS.muted }}>Generated on {selectedPast.createdAt} · {selectedPast.totalDays} days</div>
-                  </div>
-                </div>
-                <PlanViewer plan={selectedPast.plan} label={selectedPast.createdAt} />
+            {exams.length > 0 && (
+              <div style={{ textAlign: "center", marginTop: 12 }}>
+                <button className="btn" style={{ padding: "11px 28px" }} onClick={generate} disabled={generating}>
+                  {generating ? "Generating..." : "Generate realistic plan"}
+                </button>
               </div>
             )}
+          </>
+        )}
+
+        {view === "plan" && (
+          <div style={{ margin: "0 -24px" }}>
+            <PlanViewer
+              plan={plan}
+              backlog={backlog}
+              onStart={startTask}
+              onLog={(task) => setModalTask(task)}
+              onMissed={(date, subject, hours) => setMissedTask({ date, subject, hours })}
+            />
+          </div>
+        )}
+      </div>
+
+      {modalTask && (
+        <SessionModal defaults={modalTask} onClose={() => setModalTask(null)}
+          onSaved={(result) => {
+            setModalTask(null);
+            flash(`Session saved: +${result.points.points_earned} points`);
+            dataChanged();
+          }} />
+      )}
+
+      {missedTask && (
+        <div className="modal-backdrop" onClick={() => setMissedTask(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mono-title" style={{ fontSize: 17, marginBottom: 10 }}>Reschedule missed session</h3>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {missedTask.subject} on {formatDate(missedTask.date)}. Enter the missed hours. They will be spread across later days.
+            </p>
+            <input type="number" min={0.25} max={12} step={0.25} value={missedTask.hours}
+              onChange={(e) => setMissedTask({ ...missedTask, hours: e.target.value })}
+              style={{ width: "100%", marginBottom: 14 }} />
+            <div className="row">
+              <button className="btn-ghost" style={{ flex: 1 }} onClick={() => setMissedTask(null)}>Cancel</button>
+              <button className="btn" style={{ flex: 2 }} onClick={() => rescheduleMissed(missedTask.date, missedTask.subject, Number(missedTask.hours))}>
+                Reschedule
+              </button>
+            </div>
           </div>
         </div>
       )}

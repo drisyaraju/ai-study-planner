@@ -1,0 +1,9 @@
+flask
+flask-cors
+flask-sqlalchemy
+sqlalchemy>=2.0
+psycopg[binary]
+python-dotenv
+numpy
+pytest
+pywebpush

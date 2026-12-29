@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
-import App from './App';
+import { render, screen } from "@testing-library/react";
+import Login from "./Login";
 
-test('renders learn react link', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+test("login form renders", () => {
+  render(<Login onLoggedIn={() => {}} />);
+  expect(screen.getByText(/AdaptiveStudy/i)).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /Login/i }).length).toBeGreaterThan(0);
 });

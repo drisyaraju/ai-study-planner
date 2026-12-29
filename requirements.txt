@@ -1,2 +1,1 @@
-flask
-flask-cors
+-r backend/requirements.txt

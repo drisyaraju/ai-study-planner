@@ -1,431 +1,242 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { apiGet } from "./services/api";
+import { Card, Loader, ErrorAlert, EmptyState, ProgressBar, SessionModal } from "./components/ui";
+import { PRESETS, formatClock as formatTime } from "./utils/pomodoro";
 
-const C = {
-  bg: "#0d0d14",
-  surface: "#13101f",
-  card: "#1a1428",
-  border: "#2d1f45",
-  accent: "#c084fc",
-  pink: "#f472b6",
-  green: "#34d399",
-  amber: "#fbbf24",
-  red: "#f87171",
-  blue: "#38bdf8",
-  text: "#f0e8ff",
-  muted: "#9d7ec0",
-  gradientA: "#c084fc",
-  gradientB: "#f472b6",
-};
+function PomodoroTimer({ activeTask, clearTask, onComplete, pomodoro }) {
+  const {
+    preset, durations, timeLeft, running, focusSeconds, progress,
+    toggle, reset, switchPreset,
+  } = pomodoro;
+  const presetIndex = pomodoro.state.presetIndex;
+  const phase = pomodoro.state.phase;
+  const completedBlocks = pomodoro.completedBlocks;
 
-const LEVELS = [
-  { min: 0, max: 100, name: "Beginner", icon: "📚", color: "#9d7ec0" },
-  { min: 101, max: 300, name: "Consistent", icon: "💪", color: "#38bdf8" },
-  { min: 301, max: 600, name: "Dedicated", icon: "🔥", color: "#fbbf24" },
-  { min: 601, max: Infinity, name: "Study Master", icon: "🏆", color: "#ffd700" },
-];
+  const actualHours = Math.round((focusSeconds / 3600) * 100) / 100;
+  const plannedHours = activeTask ? Number(activeTask.hours) : Math.round((preset.study / 60) * 100) / 100;
+  const completionRatio = plannedHours > 0 ? Math.min(1, actualHours / plannedHours) : 0;
 
-const MOODS = [
-  { key: "tired", label: "Tired", emoji: "😴", color: "#9d7ec0", multiplier: 0.6, desc: "60% of planned hours" },
-  { key: "normal", label: "Normal", emoji: "😊", color: "#34d399", multiplier: 1.0, desc: "100% of planned hours" },
-  { key: "focused", label: "Focused", emoji: "🧠", color: "#c084fc", multiplier: 1.3, desc: "130% of planned hours" },
-];
-
-const POMODORO_PRESETS = [
-  { label: "Classic", study: 25, shortBreak: 5, longBreak: 15 },
-  { label: "Short", study: 15, shortBreak: 3, longBreak: 10 },
-  { label: "Deep Work", study: 50, shortBreak: 10, longBreak: 20 },
-];
-
-const BADGES = [
-  { icon: "🔥", label: "7-Day Streak", earned: false },
-  { icon: "⚡", label: "Speed Learner", earned: false },
-  { icon: "📖", label: "10 Sessions", earned: false },
-  { icon: "🎯", label: "Perfect Day", earned: false },
-  { icon: "🌙", label: "Night Owl", earned: false },
-  { icon: "🏆", label: "Study Master", earned: false },
-];
-
-function getLevel(points) {
-  return LEVELS.find(l => points >= l.min && points <= l.max) || LEVELS[3];
-}
-
-function formatTime(seconds) {
-  const m = Math.floor(seconds / 60).toString().padStart(2, "0");
-  const s = (seconds % 60).toString().padStart(2, "0");
-  return `${m}:${s}`;
-}
-
-// ── MOOD SELECTOR ──
-function MoodSelector({ mood, onSelect }) {
-  return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 24, marginBottom: 16 }}>
-      <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 16 }}>HOW ARE YOU FEELING TODAY?</div>
-      <div style={{ display: "flex", gap: 12 }}>
-        {MOODS.map(m => (
-          <button key={m.key} onClick={() => onSelect(m.key)}
-            style={{
-              flex: 1, padding: "16px 12px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit",
-              border: `2px solid ${mood === m.key ? m.color : C.border}`,
-              background: mood === m.key ? m.color + "18" : C.surface,
-              transition: "all 0.2s", textAlign: "center",
-            }}>
-            <div style={{ fontSize: 28, marginBottom: 6 }}>{m.emoji}</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: mood === m.key ? m.color : C.text, marginBottom: 3 }}>{m.label}</div>
-            <div style={{ fontSize: 10, color: C.muted }}>{m.desc}</div>
-          </button>
-        ))}
-      </div>
-      {mood && (
-        <div style={{ marginTop: 14, padding: "10px 14px", background: MOODS.find(m => m.key === mood)?.color + "15", borderRadius: 8, fontSize: 11, color: MOODS.find(m => m.key === mood)?.color }}>
-          ✓ Plan adjusted to {Math.round(MOODS.find(m => m.key === mood)?.multiplier * 100)}% of original hours
-        </div>
-      )}
-
-      {/* Adjusted plan preview — empty state */}
-      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 20, marginTop: 16 }}>
-        <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 14 }}>TODAY'S ADJUSTED PLAN</div>
-        {!mood ? (
-          <div style={{ textAlign: "center", color: C.muted, fontSize: 12, padding: "20px 0" }}>
-            Select a mood above to see your adjusted plan.
-          </div>
-        ) : (
-          <div style={{ textAlign: "center", color: C.muted, fontSize: 12, padding: "20px 0" }}>
-            <div style={{ fontSize: 28, marginBottom: 8 }}>📅</div>
-            Add exams in the <strong style={{ color: C.accent }}>Planner</strong> tab first,<br />
-            then generate your plan to see it adjusted here.
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ── POMODORO TIMER ──
-function PomodoroTimer() {
-  const [preset, setPreset] = useState(0);
-  const [phase, setPhase] = useState("study");
-  const [timeLeft, setTimeLeft] = useState(POMODORO_PRESETS[0].study * 60);
-  const [running, setRunning] = useState(false);
-  const [completedBlocks, setCompletedBlocks] = useState(0);
-  const intervalRef = useRef(null);
-
-  const current = POMODORO_PRESETS[preset];
-
-  const phaseDurations = {
-    study: current.study * 60,
-    shortBreak: current.shortBreak * 60,
-    longBreak: current.longBreak * 60,
-  };
-
-  const phaseColors = {
-    study: C.accent,
-    shortBreak: C.green,
-    longBreak: C.blue,
-  };
-
-  const phaseLabels = {
-    study: "Study Session",
-    shortBreak: "Short Break ☕",
-    longBreak: "Long Break 🎉",
-  };
-
-  const handlePhaseComplete = useCallback(() => {
-    if (phase === "study") {
-      setCompletedBlocks(prev => {
-        const newCompleted = prev + 1;
-        if (newCompleted % 4 === 0) {
-          setPhase("longBreak");
-          setTimeLeft(current.longBreak * 60);
-        } else {
-          setPhase("shortBreak");
-          setTimeLeft(current.shortBreak * 60);
-        }
-        return newCompleted;
-      });
-    } else {
-      setPhase("study");
-      setTimeLeft(current.study * 60);
-    }
-  }, [phase, current]);
-
-  useEffect(() => {
-    if (running) {
-      intervalRef.current = setInterval(() => {
-        setTimeLeft(t => {
-          if (t <= 1) {
-            clearInterval(intervalRef.current);
-            setRunning(false);
-            handlePhaseComplete();
-            return 0;
-          }
-          return t - 1;
-        });
-      }, 1000);
-    }
-    return () => clearInterval(intervalRef.current);
-  }, [running, phase, handlePhaseComplete]);
-
-  const reset = () => {
-    clearInterval(intervalRef.current);
-    setRunning(false);
-    setPhase("study");
-    setCompletedBlocks(0);
-    setTimeLeft(POMODORO_PRESETS[preset].study * 60);
-  };
-
-  const switchPreset = (i) => {
-    reset();
-    setPreset(i);
-    setTimeLeft(POMODORO_PRESETS[i].study * 60);
-  };
-
-  const progress = 1 - timeLeft / phaseDurations[phase];
+  const colors = { study: "var(--accent)", shortBreak: "var(--green)", longBreak: "var(--blue)" };
+  const labels = { study: "Study Session", shortBreak: "Short Break ☕", longBreak: "Long Break 🎉" };
+  const color = colors[phase];
   const radius = 70;
   const circumference = 2 * Math.PI * radius;
-  const strokeDash = circumference * (1 - progress);
-  const color = phaseColors[phase];
 
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 24 }}>
-      <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 16 }}>POMODORO TIMER</div>
-
-      {/* Preset selector */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
-        {POMODORO_PRESETS.map((p, i) => (
-          <button key={i} onClick={() => switchPreset(i)}
-            style={{
-              flex: 1, padding: "6px 0", borderRadius: 8,
-              border: `1px solid ${preset === i ? color : C.border}`,
-              background: preset === i ? color + "18" : "transparent",
-              color: preset === i ? color : C.muted,
-              cursor: "pointer", fontFamily: "inherit", fontSize: 11, transition: "all 0.15s",
-            }}>
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Circle timer */}
-      <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
-        <div style={{ position: "relative", width: 180, height: 180 }}>
-          <svg width="180" height="180" style={{ transform: "rotate(-90deg)" }}>
-            <circle cx="90" cy="90" r={radius} fill="none" stroke={C.border} strokeWidth="6" />
-            <circle cx="90" cy="90" r={radius} fill="none" stroke={color} strokeWidth="6"
-              strokeDasharray={circumference} strokeDashoffset={strokeDash}
-              strokeLinecap="round" style={{ transition: "stroke-dashoffset 1s linear" }} />
-          </svg>
-          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-            <div style={{ fontSize: 32, fontWeight: 700, color, fontFamily: "'Fraunces', serif", letterSpacing: -1 }}>{formatTime(timeLeft)}</div>
-            <div style={{ fontSize: 10, color: C.muted, marginTop: 4 }}>{phaseLabels[phase]}</div>
+    <div className="grid grid-2">
+      <Card title="POMODORO TIMER">
+        {activeTask ? (
+          <div style={{ background: "var(--accent-soft)", border: "1px solid var(--accent)", borderRadius: 10, padding: "10px 14px", marginBottom: 14 }}>
+            <div className="small muted">STUDYING FOR TODAY'S TASK</div>
+            <div className="row between" style={{ marginTop: 4 }}>
+              <strong>{activeTask.subject}</strong>
+              <span className="small">{activeTask.hours}h planned</span>
+            </div>
+            <div className="small muted">for: {activeTask.exam} · {activeTask.type}</div>
           </div>
-        </div>
-      </div>
-
-      {/* Block dots */}
-      <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 18 }}>
-        {[0, 1, 2, 3].map(i => (
-          <div key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: i < (completedBlocks % 4) ? color : C.border, transition: "all 0.3s" }} />
-        ))}
-        <span style={{ fontSize: 10, color: C.muted, marginLeft: 6 }}>{completedBlocks} blocks done</span>
-      </div>
-
-      {/* Controls */}
-      <div style={{ display: "flex", gap: 10 }}>
-        <button onClick={() => setRunning(r => !r)}
-          style={{
-            flex: 2, padding: "11px 0", borderRadius: 10, border: "none",
-            background: `linear-gradient(135deg, ${C.gradientA}, ${C.gradientB})`,
-            color: "white", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
-          }}>
-          {running ? "⏸ Pause" : "▶ Start"}
-        </button>
-        <button onClick={reset}
-          style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>
-          ↺ Reset
-        </button>
-      </div>
-
-      {/* How it works */}
-      <div style={{ marginTop: 16, padding: 16, background: C.surface, borderRadius: 12 }}>
-        <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 10 }}>HOW POMODORO WORKS</div>
-        {[
-          { icon: "📖", text: "Study for the set time without distraction" },
-          { icon: "☕", text: "Take a short break" },
-          { icon: "🔁", text: "Repeat 4 times" },
-          { icon: "🛋️", text: "Take a long break — you earned it!" },
-        ].map((item, i) => (
-          <div key={i} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", fontSize: 12, color: C.muted }}>
-            <span>{item.icon}</span><span>{item.text}</span>
+        ) : (
+          <div className="small muted" style={{ marginBottom: 14 }}>
+            No task selected. Pick "Start" on a planned task in the Planner, Calendar or Dashboard.
           </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+        )}
 
-// ── GAMIFICATION ──
-function GamificationPanel({ points, streak }) {
-  const level = getLevel(points);
-  const nextLevel = LEVELS[LEVELS.indexOf(level) + 1];
-  const progress = nextLevel ? (points - level.min) / (nextLevel.min - level.min) : 1;
-
-  return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 24 }}>
-      <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 16 }}>GAMIFICATION</div>
-
-      {/* Level card */}
-      <div style={{ background: level.color + "18", border: `1px solid ${level.color}44`, borderRadius: 12, padding: "16px 18px", marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div>
-          <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>CURRENT LEVEL</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: level.color, fontFamily: "'Fraunces', serif" }}>{level.icon} {level.name}</div>
-          <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-            {points} pts{nextLevel ? ` · ${nextLevel.min - points} to next level` : " · MAX LEVEL"}
-          </div>
-        </div>
-        <div style={{ fontSize: 42 }}>{level.icon}</div>
-      </div>
-
-      {/* XP bar */}
-      {nextLevel && (
-        <div style={{ marginBottom: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.muted, marginBottom: 6 }}>
-            <span>{level.name}</span><span>{nextLevel.name}</span>
-          </div>
-          <div style={{ background: C.border, borderRadius: 99, height: 8 }}>
-            <div style={{ width: `${progress * 100}%`, height: "100%", background: `linear-gradient(90deg, ${C.gradientA}, ${C.gradientB})`, borderRadius: 99, transition: "width 1s ease" }} />
-          </div>
-        </div>
-      )}
-
-      {/* Streak + Points */}
-      <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
-        <div style={{ flex: 1, background: C.surface, borderRadius: 10, padding: "12px 14px", textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: C.amber }}>🔥 {streak}</div>
-          <div style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>Day Streak</div>
-        </div>
-        <div style={{ flex: 1, background: C.surface, borderRadius: 10, padding: "12px 14px", textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: C.accent }}>{points}</div>
-          <div style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>Total Points</div>
-        </div>
-      </div>
-
-      {/* Badges — all locked at start */}
-      <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1, marginBottom: 10 }}>BADGES</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 20 }}>
-        {BADGES.map((b, i) => (
-          <div key={i} style={{
-            background: C.surface, border: `1px solid ${C.border}`,
-            borderRadius: 10, padding: "10px 8px", textAlign: "center", opacity: 0.4,
-          }}>
-            <div style={{ fontSize: 20, marginBottom: 4 }}>{b.icon}</div>
-            <div style={{ fontSize: 9, color: C.muted, lineHeight: 1.3 }}>{b.label}</div>
-          </div>
-        ))}
-      </div>
-      <div style={{ textAlign: "center", fontSize: 11, color: C.muted }}>
-        🔒 Log sessions to unlock badges!
-      </div>
-
-      {/* Points guide */}
-      <div style={{ marginTop: 16, padding: 16, background: C.surface, borderRadius: 12 }}>
-        <div style={{ fontSize: 10, color: C.muted, letterSpacing: 1.5, marginBottom: 10 }}>HOW TO EARN POINTS</div>
-        {[
-          { action: "Complete a study session", pts: "+10", color: C.accent },
-          { action: "Finish a revision day", pts: "+20", color: C.blue },
-          { action: "Give yourself a perfect rating (5/5)", pts: "+15", color: C.pink },
-          { action: "Achieve a 7-day streak", pts: "+50", color: C.amber },
-        ].map((item, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: i < 3 ? `1px solid ${C.border}` : "none", fontSize: 12 }}>
-            <span style={{ color: C.muted }}>{item.action}</span>
-            <span style={{ color: item.color, fontWeight: 700 }}>{item.pts}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── MAIN COMPONENT ──
-export default function Features() {
-  const [mood, setMood] = useState("");
-  const [points, setPoints] = useState(0);   // ← starts at 0
-  const [streak] = useState(0);   // ← starts at 0
-  const [activeSection, setActiveSection] = useState("mood");
-
-  const sections = [
-    { key: "mood", label: "🌤 Mood" },
-    { key: "pomodoro", label: "⏱ Pomodoro" },
-    { key: "gamification", label: "🏆 Rewards" },
-  ];
-
-  return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'DM Mono', monospace" }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,300&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        ::-webkit-scrollbar { width: 3px; } ::-webkit-scrollbar-thumb { background: ${C.border}; }
-        .fade { animation: fadeUp 0.35s ease both; }
-        @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
-      `}</style>
-
-      {/* Header */}
-      <div style={{ borderBottom: `1px solid ${C.border}`, padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", background: "#0f0b1a" }}>
-        <div>
-          <h1 style={{ fontFamily: "'Fraunces', serif", fontSize: 20, fontWeight: 700, background: `linear-gradient(135deg, ${C.gradientA}, ${C.gradientB})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-            study_features
-          </h1>
-          <p style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>mood · pomodoro · gamification</p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <div style={{ background: C.amber + "22", border: `1px solid ${C.amber}44`, borderRadius: 20, padding: "4px 14px", fontSize: 11, color: C.amber }}>
-            🔥 {streak} day streak
-          </div>
-          <div style={{ background: C.accent + "22", border: `1px solid ${C.accent}44`, borderRadius: 20, padding: "4px 14px", fontSize: 11, color: C.accent }}>
-            ⭐ {points} pts
-          </div>
-        </div>
-      </div>
-
-      <div style={{ maxWidth: 900, margin: "0 auto", padding: "24px 28px" }}>
-
-        {/* Section Tabs */}
-        <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
-          {sections.map(s => (
-            <button key={s.key} onClick={() => setActiveSection(s.key)}
-              style={{
-                padding: "8px 20px", borderRadius: 8,
-                border: `1px solid ${activeSection === s.key ? C.accent : C.border}`,
-                background: activeSection === s.key ? C.accent + "18" : "transparent",
-                color: activeSection === s.key ? C.accent : C.muted,
-                cursor: "pointer", fontFamily: "inherit", fontSize: 11, letterSpacing: 0.5, transition: "all 0.15s",
-              }}>
-              {s.label}
+        <div className="row" style={{ gap: 8, marginBottom: 18 }}>
+          {PRESETS.map((p, i) => (
+            <button key={p.label} className="btn-ghost btn-sm"
+              onClick={() => switchPreset(i)}
+              style={presetIndex === i ? { borderColor: "var(--accent)", color: "var(--accent)", flex: 1 } : { flex: 1 }}>
+              {p.label}
             </button>
           ))}
         </div>
 
-        {activeSection === "mood" && (
-          <div className="fade">
-            <MoodSelector mood={mood} onSelect={setMood} />
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+          <div style={{ position: "relative", width: 180, height: 180 }}>
+            <svg width="180" height="180" style={{ transform: "rotate(-90deg)" }}>
+              <circle cx="90" cy="90" r={radius} fill="none" stroke="var(--border)" strokeWidth="6" />
+              <circle cx="90" cy="90" r={radius} fill="none" stroke={color} strokeWidth="6"
+                strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} strokeLinecap="round" />
+            </svg>
+            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+              <div className="mono-title" style={{ fontSize: 32, fontWeight: 700, color }}>{formatTime(timeLeft)}</div>
+              <div className="small muted" style={{ marginTop: 4 }}>{labels[phase]}</div>
+            </div>
           </div>
-        )}
+        </div>
 
-        {activeSection === "pomodoro" && (
-          <div className="fade">
-            <PomodoroTimer />
-          </div>
-        )}
+        <div className="row" style={{ gap: 10 }}>
+          <button className="btn" style={{ flex: 2, padding: "11px 0" }} onClick={toggle}>
+            {running ? "⏸ Pause" : timeLeft < durations[phase] ? "▶ Resume" : "▶ Start"}
+          </button>
+          <button className="btn-ghost" style={{ flex: 1, padding: "11px 0" }} onClick={reset}>↺ Reset</button>
+        </div>
 
-        {activeSection === "gamification" && (
-          <div className="fade">
-            <GamificationPanel points={points} streak={streak} />
-            <button onClick={() => setPoints(p => p + 10)}
-              style={{ marginTop: 14, width: "100%", padding: "12px 0", borderRadius: 10, border: "none", background: `linear-gradient(135deg, ${C.gradientA}, ${C.gradientB})`, color: "white", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600 }}>
-              Simulate: Complete Session (+10 pts) — for testing only
-            </button>
-          </div>
+        <div className="small muted" style={{ marginTop: 12, textAlign: "center" }}>
+          {completedBlocks} study block(s) done · {formatTime(focusSeconds)} focused this session
+        </div>
+      </Card>
+
+      <Card title="ACTUAL STUDY TIME & NOTES">
+        <div className="small muted">RECORDED FOCUS TIME</div>
+        <div className="mono-title" style={{ fontSize: 30, fontWeight: 700, color: "var(--accent)", margin: "6px 0" }}>
+          {actualHours}h
+        </div>
+        <div className="row between small muted" style={{ marginBottom: 6 }}>
+          <span>Planned: {plannedHours}h</span>
+          <span>{Math.round(completionRatio * 100)}%</span>
+        </div>
+        <ProgressBar value={completionRatio} color="var(--green)" height={8} />
+
+        <p className="small muted" style={{ marginTop: 16 }}>
+          When you finish, log what you learned: topics covered, concepts you understood, and concepts you struggled with.
+          These notes improve your weak-topic detection and recommendations.
+        </p>
+
+        <button className="btn" style={{ width: "100%", padding: "11px 0" }}
+          onClick={() => onComplete({
+            subject: activeTask?.subject || "",
+            exam: activeTask?.exam || "",
+            planned_hours: plannedHours,
+            completed_hours: actualHours > 0 ? actualHours : plannedHours,
+            session_type: activeTask?.type || "study",
+            duration_minutes: Math.round(focusSeconds / 60),
+          })}>
+          ✓ Complete & log session
+        </button>
+        <div className="small muted" style={{ marginTop: 8, textAlign: "center" }}>
+          Focus time also saves by itself when a study block ends or the timer resets.
+        </div>
+        {activeTask && (
+          <button className="btn-ghost" style={{ width: "100%", marginTop: 8 }} onClick={clearTask}>
+            Clear selected task
+          </button>
         )}
+      </Card>
+    </div>
+  );
+}
+
+function Rewards() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await apiGet("/dashboard");
+      setData(result.dashboard);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading) return <Loader label="Loading rewards..." />;
+  if (error) return <ErrorAlert message={error} onRetry={load} />;
+  if (!data) return null;
+  const d = data;
+
+  return (
+    <div className="grid grid-2">
+      <Card title="YOUR PROGRESS">
+        <div className="row" style={{ gap: 12, marginBottom: 16 }}>
+          <div className="card" style={{ flex: 1, textAlign: "center" }}>
+            <div className="mono-title" style={{ fontSize: 26, fontWeight: 700, color: "var(--amber)" }}>🔥 {d.streak.current}</div>
+            <div className="small muted">Day streak (best: {d.streak.best})</div>
+          </div>
+          <div className="card" style={{ flex: 1, textAlign: "center" }}>
+            <div className="mono-title" style={{ fontSize: 26, fontWeight: 700, color: "var(--accent)" }}>{d.total_points}</div>
+            <div className="small muted">Total points</div>
+          </div>
+        </div>
+        <div style={{ background: "var(--accent-soft)", border: "1px solid var(--accent)", borderRadius: 10, padding: 14, textAlign: "center" }}>
+          <div className="small muted">CURRENT LEVEL</div>
+          <div className="mono-title" style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>{d.level}</div>
+        </div>
+        <div className="small muted" style={{ marginTop: 12 }}>
+          {d.total_sessions} session(s) · {d.total_completed_hours}h studied · {d.total_study_days} study day(s)
+        </div>
+      </Card>
+
+      <Card title="BADGES">
+        <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+          {d.badges.map((b) => (
+            <div key={b.id} style={{
+              border: "1px solid var(--border)", borderRadius: 10, padding: "12px 8px", textAlign: "center",
+              opacity: b.earned ? 1 : 0.4, background: b.earned ? "var(--accent-soft)" : "var(--surface)",
+            }} title={b.description}>
+              <div style={{ fontSize: 22 }}>{b.icon}</div>
+              <div className="small" style={{ marginTop: 4 }}>{b.name}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card-title" style={{ marginTop: 18 }}>HOW TO EARN POINTS</div>
+        {[
+          ["Complete a study session", "+10"],
+          ["Finish a revision session", "+20"],
+          ["Rate your understanding 5/5", "+15"],
+          ["Reach a 7-day streak", "+50"],
+        ].map(([label, pts]) => (
+          <div key={label} className="row between" style={{ padding: "6px 0", fontSize: 12 }}>
+            <span className="muted">{label}</span>
+            <strong style={{ color: "var(--accent)" }}>{pts}</strong>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+export default function Features({ activeTask, clearTask, pomodoro }) {
+  const [tab, setTab] = useState("pomodoro");
+  const [modalDefaults, setModalDefaults] = useState(null);
+  const [message, setMessage] = useState("");
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Focus</div>
+          <h1 className="page-title">Focus & Rewards</h1>
+          <p className="page-sub">Run a Pomodoro timer, save notes, and collect points.</p>
+        </div>
+        <div className="nav-pill nav">
+          <button className={`nav-btn ${tab === "pomodoro" ? "active" : ""}`} onClick={() => setTab("pomodoro")}>⏱ Pomodoro</button>
+          <button className={`nav-btn ${tab === "rewards" ? "active" : ""}`} onClick={() => setTab("rewards")}>🏆 Rewards</button>
+        </div>
       </div>
+
+      {message && <div className="alert alert-success">{message}</div>}
+
+      {tab === "pomodoro" ? (
+        <>
+          <PomodoroTimer activeTask={activeTask} clearTask={clearTask} onComplete={setModalDefaults} pomodoro={pomodoro} />
+          {!activeTask && (
+            <div style={{ marginTop: 14 }}>
+              <EmptyState icon="⏱️" text="Tip: open today's tasks to start a session from a planned task." />
+            </div>
+          )}
+        </>
+      ) : (
+        <Rewards />
+      )}
+
+      {modalDefaults && (
+        <SessionModal defaults={modalDefaults} onClose={() => setModalDefaults(null)}
+          onSaved={(result) => {
+            setModalDefaults(null);
+            clearTask();
+            pomodoro.markLogged();
+            setMessage(`Session saved: +${result.points.points_earned} points. Progress updated.`);
+            setTimeout(() => setMessage(""), 3500);
+          }} />
+      )}
     </div>
   );
 }
