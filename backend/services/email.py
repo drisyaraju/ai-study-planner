@@ -1,7 +1,7 @@
 """Send transactional email with the Resend HTTP API.
 
 Set RESEND_API_KEY in the backend environment to turn this on.
-RESEND_EMAIL_FROM is optional (defaults to Resend's test sender).
+REMINDER_EMAIL_FROM is optional (defaults to Resend's test sender).
 """
 
 import json
@@ -35,6 +35,8 @@ def _post_json(url, payload, api_key, timeout=10):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            # Resend's firewall blocks the default Python-urllib user agent.
+            "User-Agent": "AdaptiveStudy/1.0",
         },
         method="POST",
     )
