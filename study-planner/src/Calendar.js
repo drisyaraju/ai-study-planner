@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_BASE_URL, apiDelete, apiGet, apiPost, apiPut } from "./services/api";
-import { WEEKDAYS, addDays, formatDate, formatLongDate, monthMatrix, todayStr, toLocalDateStr, weekdayIndex, parseLocalDate } from "./utils/date";
+import { WEEKDAYS, addDays, formatDate, formatLongDate, monthMatrix, todayStr, weekdayIndex, parseLocalDate } from "./utils/date";
 import { Loader, ErrorAlert, SessionModal } from "./components/ui";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
