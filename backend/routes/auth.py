@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, current_app, g, jsonify
+from flask import Blueprint, current_app, g, jsonify, request
 
 from ..auth import login_required, make_token
 from ..errors import ApiError
@@ -106,7 +106,10 @@ def forgot_password():
         )
         db.session.add(PasswordReset(user_id=user.id, token_hash=_hash_token(token), expires_at=expires))
         db.session.commit()
-        link = f"{current_app.config.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')}/?reset={token}"
+        base = (current_app.config.get("FRONTEND_URL") or "").strip()
+        if not base:
+            base = request.host_url if current_app.config.get("APP_ENV") == "production" else "http://localhost:3000"
+        link = f"{base.rstrip('/')}/?reset={token}"
         body = (
             f"Hi {user.name or 'there'},\n\n"
             "You asked to reset your AdaptiveStudy password.\n\n"

@@ -229,7 +229,10 @@ export default function Calendar({ startTask, goTo }) {
       setExams(examRes.exams || []);
       try {
         const link = await apiGet("/calendar/link");
-        setIcalUrl(`${API_BASE_URL.replace(/\/+$/, "")}${link.path}`);
+        const base = /^https?:\/\//.test(API_BASE_URL)
+          ? API_BASE_URL.replace(/\/+$/, "")
+          : `${window.location.origin}${API_BASE_URL.replace(/\/+$/, "")}`;
+        setIcalUrl(`${base}${link.path}`);
       } catch (e) {
         setIcalUrl("");
       }

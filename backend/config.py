@@ -29,7 +29,9 @@ class Config:
         "CORS_ORIGINS",
         "http://localhost:3000,http://127.0.0.1:3000,http://127.0.0.1:5000",
     )
-    FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+    # Public address of the app, used in password reset links. Empty means:
+    # the request address in production, or http://localhost:3000 in development.
+    FRONTEND_URL = os.getenv("FRONTEND_URL", "")
     PASSWORD_RESET_MINUTES = 60
     # Email reminders (Resend). Empty key turns email reminders off.
     RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")

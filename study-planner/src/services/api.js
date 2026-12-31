@@ -1,4 +1,10 @@
-export const API_BASE_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000/api";
+// Use REACT_APP_API_URL if set. On a hosted single-service deploy the API is on
+// the same address as the pages, so "/api" works. In local dev (npm start on
+// port 3000) the Flask API runs on port 5000.
+const isLocalDev = typeof window !== "undefined"
+  && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+  && window.location.port === "3000";
+export const API_BASE_URL = process.env.REACT_APP_API_URL || (isLocalDev ? "http://127.0.0.1:5000/api" : "/api");
 const API_URL = API_BASE_URL;
 const TOKEN_KEY = "adaptive_study_token";
 

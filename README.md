@@ -148,5 +148,9 @@ Without VAPID keys, Web Push stays off. Reminders then show inside the app only 
 - **Security checks:** set `APP_ENV=production` so the API refuses the default `SECRET_KEY`. Set `CORS_ORIGINS` to your real frontend origin. Set `FRONTEND_URL` for password reset links.
 - **Health check:** point your host at `GET /api/health`.
 - **CI:** `.github/workflows/ci.yml` runs backend tests and frontend tests + build.
-- Backend: Render (set `DATABASE_URL` from a managed PostgreSQL and `SECRET_KEY`).
-- Frontend: Vercel (set `REACT_APP_API_URL` to the deployed API URL).
+- **One-service deploy (Render):** the root `Dockerfile` builds the React app and puts it in the Python image. Flask serves the pages at `/` and the API at `/api`. The app calls `/api` on the same address, so no `REACT_APP_API_URL` or `CORS_ORIGINS` is needed.
+  - Create a Render PostgreSQL database, then a Render Web Service from this repo with Runtime Docker, Dockerfile Path `Dockerfile`, Health Check Path `/api/health`.
+  - Set `DATABASE_URL` (the Internal Database URL), `SECRET_KEY`, and `APP_ENV=production`.
+  - Optional: `RESEND_API_KEY`, `REMINDER_EMAIL_FROM`, VAPID keys for reminders.
+  - Open `https://<service>.onrender.com` to use the app.
+- **Two-service deploy (Render + Vercel):** set `REACT_APP_API_URL=https://<service>.onrender.com/api` on Vercel, and set `CORS_ORIGINS` and `FRONTEND_URL` on Render to the Vercel URL.

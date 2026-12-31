@@ -3,7 +3,7 @@ import threading
 import time
 from datetime import date
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, send_from_directory
 from flask_cors import CORS
 from sqlalchemy import inspect, text as sa_text
 from sqlalchemy.exc import OperationalError
@@ -39,6 +39,20 @@ _COLUMN_UPGRADES = {
         ("quiet_end", "VARCHAR(5) NOT NULL DEFAULT ''"),
     ],
 }
+
+
+# The React build. The Dockerfile copies it here, so one service can serve both
+# the API and the pages. In local dev the folder may not exist (npm start is used).
+_FRONTEND_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "study-planner", "build"
+)
+
+
+def _frontend_file(name):
+    path = os.path.join(_FRONTEND_DIR, name)
+    if os.path.isfile(path):
+        return send_from_directory(_FRONTEND_DIR, name)
+    return None
 
 
 def ensure_columns():
@@ -100,6 +114,9 @@ def create_app(config_object=Config):
 
     @app.get("/")
     def home():
+        page = _frontend_file("index.html")
+        if page is not None:
+            return page
         return jsonify({
             "message": "AdaptiveStudy API is running",
             "date": date.today().isoformat(),
@@ -125,6 +142,18 @@ def create_app(config_object=Config):
             database = "error"
         status = 200 if database == "ok" else 503
         return jsonify({"status": "ok" if database == "ok" else "error", "database": database}), status
+
+    @app.get("/<path:path>")
+    def frontend(path):
+        if path == "api" or path.startswith("api/"):
+            return jsonify({"error": "Not found"}), 404
+        page = _frontend_file(path)
+        if page is not None:
+            return page
+        index = _frontend_file("index.html")
+        if index is not None:
+            return index
+        return jsonify({"error": "Not found"}), 404
 
     with app.app_context():
         _create_schema(app)
