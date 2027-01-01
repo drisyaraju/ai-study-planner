@@ -153,4 +153,13 @@ Without VAPID keys, Web Push stays off. Reminders then show inside the app only 
   - Set `DATABASE_URL` (the Internal Database URL), `SECRET_KEY`, and `APP_ENV=production`.
   - Optional: `RESEND_API_KEY`, `REMINDER_EMAIL_FROM`, VAPID keys for reminders.
   - Open `https://<service>.onrender.com` to use the app.
+  - **Reminders on the free tier (Cron Job):** a free web service sleeps after 15 idle minutes, and its reminder loop stops with it. On Render, create **New > Cron Job** from this repo (branch `main`) with these settings:
+    - Runtime: **Python 3** (native) - Name: `adaptivestudy-reminders` - Region: same as the web service and database.
+    - Build Command: `pip install -r backend/requirements.txt`
+    - Command: `python scripts/send_reminders.py` (one run, then it exits)
+    - Schedule: `*/5 * * * *` (every 5 minutes, UTC). This keeps reminder delays short. Each run lasts a few seconds, so the cost stays near the $1 minimum.
+    - Instance type: the smallest (0.5 CPU, 512 MB). Cron Jobs have no free tier: they cost $1/month minimum, billed per second.
+    - Environment variables (copy from the web service): `PYTHON_VERSION=3.11.9`, `DATABASE_URL` (Internal Database URL), `SECRET_KEY`, `APP_ENV=production`, `RESEND_API_KEY`, `REMINDER_EMAIL_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+    - On the web service, set `REMINDER_LOOP=0` so only the Cron Job sends push and email. In-app reminders still work while the app is open.
+    - Click **Trigger Run** once. The log shows `push: configured=... sent=... | email: configured=... sent=...` and the run exits with code 0.
 - **Two-service deploy (Render + Vercel):** set `REACT_APP_API_URL=https://<service>.onrender.com/api` on Vercel, and set `CORS_ORIGINS` and `FRONTEND_URL` on Render to the Vercel URL.
