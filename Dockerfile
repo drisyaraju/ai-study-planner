@@ -6,7 +6,8 @@
 FROM node:20-slim AS frontend
 WORKDIR /web
 COPY study-planner/package.json study-planner/package-lock.json ./
-RUN npm ci
+# npm install also works when the lock file was made by a newer npm version.
+RUN npm install --no-audit --no-fund
 COPY study-planner/ ./
 ENV CI=false
 RUN npm run build
