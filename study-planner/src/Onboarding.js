@@ -16,6 +16,7 @@ export default function Onboarding({ onDone, onSkip }) {
 
   const [examName, setExamName] = useState("");
   const [examDate, setExamDate] = useState(tomorrowStr());
+  const [examEndDate, setExamEndDate] = useState("");
   const [subjects, setSubjects] = useState([
     { name: "", difficulty: 3, hours_per_day: 1 },
   ]);
@@ -36,10 +37,15 @@ export default function Onboarding({ onDone, onSkip }) {
       }));
     if (!examName.trim()) { setError("Add a name for your exam."); return; }
     if (!examDate) { setError("Choose the exam date."); return; }
+    if (examEndDate && examEndDate < examDate) {
+      setError("The last exam date must be on or after the first exam date.");
+      return;
+    }
     setBusy(true);
     try {
       await apiPost("/exams", {
-        name: examName.trim(), date: examDate, revision_buffer: 2, subjects: cleanSubjects,
+        name: examName.trim(), date: examDate, end_date: examEndDate || examDate,
+        revision_buffer: 2, subjects: cleanSubjects,
       });
       setStep(1);
     } catch (e) {
@@ -86,15 +92,22 @@ export default function Onboarding({ onDone, onSkip }) {
 
       {step === 0 && (
         <>
-          <div className="grid grid-2" style={{ gap: 12 }}>
+          <div>
+            <div className="field-label">Exam name</div>
+            <input style={{ width: "100%" }} value={examName} onChange={(e) => setExamName(e.target.value)} placeholder="e.g. Finals" />
+          </div>
+          <div className="grid grid-2" style={{ gap: 12, marginTop: 12 }}>
             <div>
-              <div className="field-label">Exam name</div>
-              <input style={{ width: "100%" }} value={examName} onChange={(e) => setExamName(e.target.value)} placeholder="e.g. Finals" />
-            </div>
-            <div>
-              <div className="field-label">Exam date</div>
+              <div className="field-label">Exam starts</div>
               <input style={{ width: "100%" }} type="date" value={examDate} min={tomorrowStr()} onChange={(e) => setExamDate(e.target.value)} />
             </div>
+            <div>
+              <div className="field-label">Exam ends (optional)</div>
+              <input style={{ width: "100%" }} type="date" value={examEndDate} min={examDate || tomorrowStr()} onChange={(e) => setExamEndDate(e.target.value)} />
+            </div>
+          </div>
+          <div className="small muted" style={{ marginTop: 6 }}>
+            For final exams, set the first and the last exam day. Leave “Exam ends” empty for a one-day exam.
           </div>
           <div className="field-label" style={{ marginTop: 14 }}>Subjects</div>
           {subjects.map((subject, index) => (
@@ -150,7 +163,7 @@ export default function Onboarding({ onDone, onSkip }) {
       {step === 2 && (
         <>
           <p className="small" style={{ marginTop: 0 }}>
-            Everything is ready. AdaptiveStudy will spread your subjects across the days before your exam.
+            Everything is ready. AdaptiveStudy will spread your subjects across the days before your last exam day.
           </p>
           <div className="row" style={{ marginTop: 18 }}>
             <button className="btn-ghost" style={{ flex: 1 }} onClick={() => setStep(1)} disabled={busy}>Back</button>

@@ -218,7 +218,7 @@ export default function Analytics({ goTo }) {
                   </span>
                 </div>
                 <div className="small muted" style={{ margin: "4px 0 6px" }}>
-                  {exam.completed_hours}h done of {exam.planned_hours}h planned
+                  {exam.end_date && exam.end_date !== exam.date ? `${exam.date} → ${exam.end_date}` : exam.date} · {exam.completed_hours}h done of {exam.planned_hours}h planned
                 </div>
                 <ProgressBar value={exam.progress} color="var(--accent)" height={8} />
                 {exam.subjects.map((s) => (

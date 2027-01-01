@@ -131,6 +131,37 @@ def test_crash_mode_and_higher_priority_for_near_exam():
     assert checked >= 2
 
 
+def test_exam_date_range_plans_until_last_day():
+    today = date.today()
+    first = today + timedelta(days=10)
+    last = today + timedelta(days=20)
+    plan = scheduler.generate_plan(
+        [{
+            "name": "Finals", "date": first, "end_date": last,
+            "revision_buffer": 2,
+            "subjects": [
+                {"name": "Math", "difficulty": 5, "hours_per_day": 2, "color": "#c084fc"},
+                {"name": "Stats", "difficulty": 4, "hours_per_day": 2, "color": "#f472b6"},
+            ],
+        }],
+        availability={d: 3.0 for d in range(7)},
+    )
+    assert plan
+    # The plan starts today and stops on the day before the last exam day.
+    assert min(plan) == today.isoformat()
+    assert max(plan) == (last - timedelta(days=1)).isoformat()
+    # Days inside the exam window are revision days, not new study.
+    window = [day for day in plan if first.isoformat() <= day < last.isoformat()]
+    assert window
+    for day in window:
+        for session in plan[day]:
+            assert session["type"] == "revision"
+    # New study happens before the first exam day.
+    before = [s for day, sessions in plan.items() if day < first.isoformat()
+              for s in sessions if s["review_interval"] is None]
+    assert before and all(s["type"] == "study" for s in before)
+
+
 def test_reschedule_spreads_missed_hours():
     plan = scheduler.generate_plan(
         _exams(), availability={d: 3.0 for d in range(7)}

@@ -459,14 +459,15 @@ def study_recommendations(sessions, exams=None, plan=None, today=None):
             "priority": 80 + (5 - weak["avg_rating"]) * 5,
         })
 
-    # 3. Nearest exam: study its subjects.
+    # 3. Nearest exam: study its subjects. An exam lasts until its end_date
+    # (same as date for a one-day exam).
     upcoming = sorted(
-        [e for e in exams if _to_iso(e["date"]) >= today.isoformat()],
-        key=lambda e: e["date"],
+        [e for e in exams if _to_iso(e.get("end_date") or e["date"]) >= today.isoformat()],
+        key=lambda e: _to_iso(e.get("end_date") or e["date"]),
     )
     if upcoming:
         nearest = upcoming[0]
-        days_left = (date.fromisoformat(_to_iso(nearest["date"])) - today).days
+        days_left = (date.fromisoformat(_to_iso(nearest.get("end_date") or nearest["date"])) - today).days
         for subject in nearest.get("subjects", []):
             if any(i["subject"] == subject["name"] for i in items):
                 continue

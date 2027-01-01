@@ -92,11 +92,12 @@ def _build_ics(user):
             f"Category: {task.category}",
         ))
     for exam in user.exams:
+        exam_end = exam.end_date or exam.date
         lines.extend(_event(
             f"exam-{exam.id}@adaptivestudy", f"Exam: {exam.name}",
             [
                 f"DTSTART;VALUE=DATE:{_all_day(exam.date)}",
-                f"DTEND;VALUE=DATE:{_all_day(exam.date + timedelta(days=1))}",
+                f"DTEND;VALUE=DATE:{_all_day(exam_end + timedelta(days=1))}",
             ],
             ", ".join(subject.name for subject in exam.subjects),
         ))

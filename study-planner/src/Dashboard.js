@@ -144,7 +144,9 @@ export default function Dashboard({ user, startTask, dataChanged, goTo }) {
                   <div key={exam.name} className="row between" style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>{exam.name}</div>
-                      <div className="small muted">{exam.date} · {exam.subjects} subjects</div>
+                      <div className="small muted">
+                        {exam.end_date && exam.end_date !== exam.date ? `${exam.date} → ${exam.end_date}` : exam.date} · {exam.subjects} subjects
+                      </div>
                     </div>
                     <span className={`tag ${exam.crash_mode ? "tag-crash" : exam.days_left <= 7 ? "tag-revision" : "tag-study"}`}>
                       {exam.days_left === 0 ? "TODAY" : `${exam.days_left} days left`}

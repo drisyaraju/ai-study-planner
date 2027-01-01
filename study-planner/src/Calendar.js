@@ -295,7 +295,15 @@ export default function Calendar({ startTask, goTo }) {
   const miniCells = monthMatrix(mini.year, mini.month).flat();
   const taskDates = new Set(tasks.map((t) => t.date));
   const examByDate = {};
-  exams.forEach((e) => { examByDate[e.date] = e.name; });
+  exams.forEach((e) => {
+    // Mark every day of the exam, from the first day to the last day.
+    const end = e.end_date || e.date;
+    let day = e.date;
+    for (let i = 0; i <= 366 && day <= end; i += 1) {
+      examByDate[day] = examByDate[day] ? `${examByDate[day]}, ${e.name}` : e.name;
+      day = addDays(day, 1);
+    }
+  });
 
   const tasksFor = (iso) => tasks.filter((t) => t.date === iso);
   const dayTasks = tasksFor(selected);

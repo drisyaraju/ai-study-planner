@@ -78,7 +78,10 @@ function ExamEditor({ exam, onSave, onDelete, saving }) {
       <div className="row between" style={{ marginBottom: 12 }}>
         <div className="row">
           <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Exam name" style={{ width: 200 }} />
-          <input type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} />
+          <span className="field-label" style={{ margin: 0 }}>FROM</span>
+          <input type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} title="First exam day" />
+          <span className="field-label" style={{ margin: 0 }}>TO</span>
+          <input type="date" value={draft.end_date || ""} min={draft.date || undefined} onChange={(e) => set({ end_date: e.target.value })} title="Last exam day (leave empty for a one-day exam)" />
           <span className="field-label" style={{ margin: 0 }}>REVISION BUFFER (days)</span>
           <input type="number" min={0} max={14} value={draft.revision_buffer}
             onChange={(e) => set({ revision_buffer: Number(e.target.value) })} style={{ width: 60 }} />
@@ -258,11 +261,16 @@ export default function StudyPlanner({ startTask, dataChanged, goTo }) {
       flash("Exam needs a name and a date.");
       return;
     }
+    if (draft.end_date && draft.end_date < draft.date) {
+      flash("The last exam date must be on or after the first exam date.");
+      return;
+    }
     setSavingExam(true);
     try {
       const payload = {
         name: draft.name,
         date: draft.date,
+        end_date: draft.end_date || draft.date,
         revision_buffer: Number(draft.revision_buffer) || 0,
         subjects: draft.subjects
           .filter((s) => s.name.trim())
@@ -449,13 +457,13 @@ export default function StudyPlanner({ startTask, dataChanged, goTo }) {
 
             <div className="row between" style={{ marginBottom: 12 }}>
               <h2 className="mono-title" style={{ fontSize: 18 }}>Your Exams</h2>
-              <button className="btn-ghost" onClick={() => setExams([...exams, { id: null, name: "", date: "", revision_buffer: 2, subjects: [] }])}>
+              <button className="btn-ghost" onClick={() => setExams([...exams, { id: null, name: "", date: "", end_date: "", revision_buffer: 2, subjects: [] }])}>
                 + Add exam
               </button>
             </div>
 
             {exams.length === 0 ? (
-              <EmptyState icon="📚" title="No exams added yet" text="Click '+ Add exam'. Add a date, then add subjects with difficulty and hours per day." />
+              <EmptyState icon="📚" title="No exams added yet" text="Click '+ Add exam'. Add the first and last exam day, then add subjects with difficulty and hours per day." />
             ) : (
               exams.map((exam, index) => (
                 <ExamEditor key={exam.id || `new-${index}`} exam={exam}

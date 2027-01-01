@@ -13,6 +13,7 @@ planner_bp = Blueprint("planner", __name__, url_prefix="/api")
 
 DEFAULT_COLORS = ["#c084fc", "#f472b6", "#fb923c", "#34d399", "#38bdf8", "#facc15"]
 DEFAULT_AVAILABILITY = 3.0
+MAX_EXAM_RANGE_DAYS = 366
 
 
 # ── Serialization helpers ────────────────────────────────
@@ -51,6 +52,7 @@ def _user_exams_payload(user):
         {
             "name": exam.name,
             "date": exam.date,
+            "end_date": exam.last_date,
             "revision_buffer": exam.revision_buffer,
             "subjects": [s.to_dict() for s in exam.subjects],
         }
@@ -87,10 +89,21 @@ def list_exams():
 def create_exam():
     data = get_json()
     require_fields(data, ["name", "date"])
+    start = iso_date(data["date"], "date")
+    # An exam can last one day (default) or a range, for example final exams
+    # from 10 January to 22 January.
+    end = start
+    if data.get("end_date"):
+        end = iso_date(data["end_date"], "end_date")
+    if end < start:
+        raise ApiError("'end_date' must be on or after 'date'")
+    if (end - start).days > MAX_EXAM_RANGE_DAYS:
+        raise ApiError(f"Exam date range must be {MAX_EXAM_RANGE_DAYS} days or less")
     exam = Exam(
         user_id=g.user.id,
         name=text(data["name"], "name", 160),
-        date=iso_date(data["date"], "date"),
+        date=start,
+        end_date=end,
         revision_buffer=integer(data.get("revision_buffer", 2), "revision_buffer", 0, 14),
     )
     for sub in _subjects_payload(data.get("subjects")):
@@ -109,8 +122,24 @@ def update_exam(exam_id):
     data = get_json()
     if "name" in data:
         exam.name = text(data["name"], "name", 160)
+    new_start = exam.date
     if "date" in data:
-        exam.date = iso_date(data["date"], "date", allow_past=True)
+        new_start = iso_date(data["date"], "date", allow_past=True)
+    new_end = exam.last_date
+    if "end_date" in data:
+        new_end = (
+            new_start if data["end_date"] in (None, "")
+            else iso_date(data["end_date"], "end_date", allow_past=True)
+        )
+    if new_end < new_start:
+        if "end_date" in data:
+            raise ApiError("'end_date' must be on or after 'date'")
+        # Only the start date moved past the old end date: make it a one-day exam.
+        new_end = new_start
+    if (new_end - new_start).days > MAX_EXAM_RANGE_DAYS:
+        raise ApiError(f"Exam date range must be {MAX_EXAM_RANGE_DAYS} days or less")
+    exam.date = new_start
+    exam.end_date = new_end
     if "revision_buffer" in data:
         exam.revision_buffer = integer(data["revision_buffer"], "revision_buffer", 0, 14)
     if "subjects" in data:
@@ -220,7 +249,7 @@ def generate_plan():
         raise ApiError("'mood' must be tired, normal or focused")
 
     exams = _user_exams_payload(g.user)
-    upcoming = [e for e in exams if e["date"] >= date.today()]
+    upcoming = [e for e in exams if e["end_date"] >= date.today()]
     if not upcoming:
         raise ApiError("Add at least one exam with a future date first")
 

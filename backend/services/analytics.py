@@ -153,7 +153,9 @@ def exam_prep_progress(exams, sessions, plan=None, today=None):
     for exam in exams:
         exam_date = exam["date"]
         exam_date = exam_date if isinstance(exam_date, date) else date.fromisoformat(str(exam_date)[:10])
-        days_left = (exam_date - today).days
+        exam_end = exam.get("end_date") or exam["date"]
+        exam_end = exam_end if isinstance(exam_end, date) else date.fromisoformat(str(exam_end)[:10])
+        days_left = (exam_end - today).days
         planned = round(planned_by_exam.get(exam["name"], 0.0), 2)
         completed = round(completed_by_exam.get(exam["name"], 0.0), 2)
         subjects = []
@@ -173,6 +175,7 @@ def exam_prep_progress(exams, sessions, plan=None, today=None):
         result.append({
             "exam": exam["name"],
             "date": exam_date.isoformat(),
+            "end_date": exam_end.isoformat(),
             "days_left": days_left,
             "planned_hours": planned,
             "completed_hours": completed,

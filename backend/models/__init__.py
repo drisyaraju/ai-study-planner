@@ -93,9 +93,16 @@ class Exam(db.Model):
         db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     name = db.Column(db.String(160), nullable=False)
+    # First exam day. `end_date` is the last exam day (same as `date` for a
+    # one-day exam). Exams made before date ranges have no end_date.
     date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=True)
     revision_buffer = db.Column(db.Integer, nullable=False, default=2)
     created_at = db.Column(db.DateTime(timezone=True), default=_now)
+
+    @property
+    def last_date(self):
+        return self.end_date or self.date
 
     user = db.relationship("User", back_populates="exams")
     subjects = db.relationship(
@@ -108,6 +115,7 @@ class Exam(db.Model):
             "id": self.id,
             "name": self.name,
             "date": self.date.isoformat(),
+            "end_date": self.last_date.isoformat(),
             "revision_buffer": self.revision_buffer,
             "subjects": [s.to_dict() for s in self.subjects],
         }

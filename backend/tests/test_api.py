@@ -46,6 +46,45 @@ def test_exam_validation(client, auth):
     assert bad_difficulty.status_code == 400
 
 
+def test_exam_date_range(client, auth):
+    start = date.today() + timedelta(days=5)
+    end = date.today() + timedelta(days=12)
+    created = client.post("/api/exams", headers=auth, json={
+        "name": "Finals", "date": start.isoformat(), "end_date": end.isoformat(),
+        "subjects": [{"name": "Math"}],
+    })
+    assert created.status_code == 201
+    exam = created.get_json()["exam"]
+    assert exam["date"] == start.isoformat()
+    assert exam["end_date"] == end.isoformat()
+
+    # No end_date: the exam lasts one day.
+    one_day = client.post("/api/exams", headers=auth, json={
+        "name": "Quiz", "date": start.isoformat(),
+    })
+    assert one_day.get_json()["exam"]["end_date"] == start.isoformat()
+
+    # End before start is rejected.
+    assert client.post("/api/exams", headers=auth, json={
+        "name": "Bad", "date": start.isoformat(),
+        "end_date": (start - timedelta(days=1)).isoformat(),
+    }).status_code == 400
+
+    exam_id = exam["id"]
+    longer = end + timedelta(days=3)
+    updated = client.put(f"/api/exams/{exam_id}", headers=auth, json={"end_date": longer.isoformat()})
+    assert updated.get_json()["exam"]["end_date"] == longer.isoformat()
+    assert client.put(f"/api/exams/{exam_id}", headers=auth, json={
+        "end_date": (start - timedelta(days=1)).isoformat(),
+    }).status_code == 400
+
+    # Moving the start past the end date makes it a one-day exam.
+    later = start + timedelta(days=20)
+    moved = client.put(f"/api/exams/{exam_id}", headers=auth, json={"date": later.isoformat()})
+    assert moved.get_json()["exam"]["date"] == later.isoformat()
+    assert moved.get_json()["exam"]["end_date"] == later.isoformat()
+
+
 def test_exam_crud_and_plan_generation(client, auth):
     created = _create_exam(client, auth)
     assert created.status_code == 201

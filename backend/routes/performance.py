@@ -71,12 +71,13 @@ def dashboard():
 
     upcoming = []
     for exam in exams:
-        exam_date = date.fromisoformat(exam["date"])
-        days_left = (exam_date - today).days
+        exam_end = date.fromisoformat(exam.get("end_date") or exam["date"])
+        days_left = (exam_end - today).days
         if days_left >= 0:
             upcoming.append({
                 "name": exam["name"],
                 "date": exam["date"],
+                "end_date": exam_end.isoformat(),
                 "days_left": days_left,
                 "subjects": len(exam["subjects"]),
                 "crash_mode": 0 <= days_left <= 3,

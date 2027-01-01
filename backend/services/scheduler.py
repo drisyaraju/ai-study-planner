@@ -8,6 +8,10 @@ Rules:
 - Mood only changes today's hours, never the whole plan.
 - Revision days use +20% hours; spaced reviews revisit material after 1, 3, 7 days.
 - A subject with prerequisites is not scheduled before its prerequisites start.
+- An exam can last one day (`date`) or several days (`date` to `end_date`, for
+  example final exams from 10 January to 22 January). The plan runs until the
+  last exam day. Days inside the exam window, and the revision buffer before the
+  last day, are revision days.
 """
 
 import math
@@ -156,7 +160,7 @@ def generate_plan(
 ):
     """Build a day-by-day plan.
 
-    exams: list of dicts {name, date, revision_buffer, subjects: [...]}.
+    exams: list of dicts {name, date, end_date (optional), revision_buffer, subjects: [...]}.
     availability: {weekday: hours}. timetable: list of slot dicts.
     subject_stats: {subject_name: {multiplier, weak_area}}.
     Returns {iso_date: [session, ...]} sorted by date.
@@ -170,6 +174,9 @@ def generate_plan(
     normalized = []
     for exam in exams:
         exam_date = _to_date(exam["date"])
+        exam_end = _to_date(exam.get("end_date") or exam["date"])
+        if exam_end < exam_date:
+            exam_end = exam_date
         subjects = []
         for sub in exam.get("subjects", []):
             subjects.append({
@@ -183,6 +190,7 @@ def generate_plan(
         normalized.append({
             "name": exam["name"],
             "date": exam_date,
+            "end_date": exam_end,
             "revision_buffer": int(exam.get("revision_buffer", 2)),
             "subjects": subjects,
             "ranks": _prerequisite_ranks(subjects),
@@ -191,7 +199,8 @@ def generate_plan(
     if not normalized:
         return {}
 
-    last_date = max(e["date"] for e in normalized)
+    # Plan up to the day before the last exam day.
+    last_date = max(e["end_date"] for e in normalized)
     plan = {}
     first_study_day = {}  # subject name -> date of first study session
     study_dates = {}  # subject name -> list of dates with a study session
@@ -210,11 +219,14 @@ def generate_plan(
             review_sessions = []
 
             for exam in normalized:
-                days_left = (exam["date"] - current).days
+                days_left = (exam["end_date"] - current).days
                 if days_left <= 0:
                     continue
                 crash = is_crash_mode(days_left)
-                in_revision = days_left <= exam["revision_buffer"]
+                # Revision during the exam days and during the buffer before the last day.
+                in_revision = (
+                    days_left <= exam["revision_buffer"] or current >= exam["date"]
+                )
 
                 for subject in exam["subjects"]:
                     key = f"{exam['name']}::{subject['name']}"
@@ -260,7 +272,7 @@ def generate_plan(
 
             # Spaced repetition: review material learned 1, 3 or 7 days ago.
             for exam in normalized:
-                if (exam["date"] - current).days <= 0:
+                if (exam["end_date"] - current).days <= 0:
                     continue
                 for subject in exam["subjects"]:
                     name = subject["name"]

@@ -30,6 +30,9 @@ _COLUMN_UPGRADES = {
     "users": [
         ("timezone", "VARCHAR(64) NOT NULL DEFAULT ''"),
     ],
+    "exams": [
+        ("end_date", "DATE"),
+    ],
     "calendar_tasks": [
         ("repeat", "VARCHAR(10) NOT NULL DEFAULT 'none'"),
         ("repeat_until", "DATE"),
