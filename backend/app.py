@@ -89,7 +89,9 @@ def _create_schema(app, tries=30, delay=1.0):
 
 
 def create_app(config_object=Config):
-    app = Flask(__name__)
+    # No default Flask static folder: /static/... must come from the React build,
+    # served by the frontend route below.
+    app = Flask(__name__, static_folder=None)
     app.config.from_object(config_object)
     if app.config.get("APP_ENV") == "production":
         if app.config.get("SECRET_KEY") in (None, "", Config.DEFAULT_SECRET_KEY):
