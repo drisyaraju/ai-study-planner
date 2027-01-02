@@ -29,13 +29,15 @@ def list_sessions():
 @login_required
 def log_session():
     data = get_json()
-    require_fields(data, ["subject", "planned_hours", "completed_hours", "self_rating"])
+    require_fields(data, ["subject", "planned_hours", "completed_hours"])
 
     subject = text(data["subject"], "subject", 160)
     exam_name = text(data.get("exam") or "", "exam", 160, required=False)
     planned_hours = number(data["planned_hours"], "planned_hours", 0, 24)
     completed_hours = number(data["completed_hours"], "completed_hours", 0, 24)
-    self_rating = integer(data["self_rating"], "self_rating", 1, 5)
+    # Quick save has no rating yet, so use a neutral 3 of 5.
+    self_rating = integer(data.get("self_rating") if data.get("self_rating") is not None else 3,
+                          "self_rating", 1, 5)
     session_type = data.get("session_type") or "study"
     if session_type not in ("study", "revision"):
         raise ApiError("'session_type' must be 'study' or 'revision'")

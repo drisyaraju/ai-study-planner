@@ -304,3 +304,11 @@ def test_stopwatch_autosave_adds_time_and_clears(client, auth):
     assert cleared.status_code == 200
     assert cleared.get_json()["deleted"] == 1
     assert client.get("/api/sessions", headers=auth).get_json()["sessions"] == []
+
+
+def test_session_without_self_rating_uses_neutral_default(client, auth):
+    res = client.post("/api/sessions", headers=auth, json={
+        "subject": "General study", "planned_hours": 0.5, "completed_hours": 0.5,
+    })
+    assert res.status_code == 201, res.get_json()
+    assert res.get_json()["session"]["self_rating"] == 3
