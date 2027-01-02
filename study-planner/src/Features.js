@@ -16,6 +16,11 @@ function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwa
     session_type: activeTask?.type || "study",
     duration_minutes: Math.max(1, Math.round(elapsed / 60)),
   };
+  // The ring fills once per minute, like the second hand of a watch.
+  const dialRadius = 88;
+  const dialLength = 2 * Math.PI * dialRadius;
+  const sweep = (elapsed % 60) / 60;
+  const ticks = Array.from({ length: 60 }, (_, i) => i);
 
   return (
     <Card title="STOPWATCH">
@@ -34,59 +39,85 @@ function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwa
         </div>
       )}
 
-      <div style={{ textAlign: "center", margin: "24px 0 20px" }}>
-        <div className="mono-title" style={{ fontSize: 48, fontWeight: 700, color: "var(--accent)" }}>{formatStopwatch(elapsed)}</div>
-        <div className="small muted" style={{ marginTop: 4 }}>{running ? "Counting up" : elapsed > 0 ? "Paused" : "Ready"}</div>
-        {todayHours !== null && (
-          <div className="small muted" style={{ marginTop: 4 }}>Today's focus: {todayHours}h</div>
+      <div className="sw-wrap">
+        <div className={`sw-dial ${running ? "running" : ""}`}>
+          <span className="sw-crown" aria-hidden="true" />
+          <svg className="sw-ring" viewBox="0 0 240 240" aria-hidden="true">
+            <defs>
+              <linearGradient id="sw-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="var(--accent)" />
+                <stop offset="100%" stopColor="#f472b6" />
+              </linearGradient>
+            </defs>
+            <circle cx="120" cy="120" r="104" className="sw-ring-bg" />
+            {ticks.map((i) => (
+              <line key={i} x1="120" y1={i % 5 === 0 ? 14 : 18} x2="120" y2={i % 5 === 0 ? 25 : 22}
+                className={`sw-tick ${i % 5 === 0 ? "major" : ""}`}
+                transform={`rotate(${i * 6} 120 120)`} />
+            ))}
+            <circle cx="120" cy="120" r={dialRadius} className="sw-ring-track" />
+            <circle cx="120" cy="120" r={dialRadius} className={`sw-ring-fill ${running ? "pulse" : ""}`}
+              strokeDasharray={dialLength} strokeDashoffset={dialLength * (1 - sweep)}
+              transform="rotate(-90 120 120)" />
+          </svg>
+          <div className="sw-center">
+            <div className="mono-title sw-time">{formatStopwatch(elapsed)}</div>
+            <div className="sw-status">{running ? "Counting up" : elapsed > 0 ? "Paused" : "Ready"}</div>
+            {todayHours !== null && (
+              <div className="sw-today">Today: {todayHours}h focused</div>
+            )}
+          </div>
+        </div>
+
+        <div className="sw-controls">
+          <button className="sw-side-btn" onClick={lap} disabled={elapsed < 1}
+            title="Mark a lap without stopping the stopwatch" aria-label="Mark a lap">
+            ⚑<span>LAP</span>
+          </button>
+          <button className={`sw-main-btn ${running ? "running" : ""}`} onClick={toggle}
+            title={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}
+            aria-label={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}>
+            {running ? "⏸" : "▶"}
+          </button>
+          <button className="sw-side-btn" onClick={reset} title="Reset the stopwatch" aria-label="Reset the stopwatch">
+            ↺<span>RESET</span>
+          </button>
+        </div>
+
+        {laps.length > 0 && (
+          <div className="sw-laps">
+            {laps.map((total, i) => i).reverse().map((i) => {
+              const prev = i > 0 ? laps[i - 1] : 0;
+              return (
+                <span key={i} className="sw-lap">
+                  L{i + 1} · {formatStopwatch(laps[i] - prev)}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="sw-save-row">
+          <button className="btn" style={{ flex: 2, padding: "11px 0" }}
+            disabled={elapsed < 1}
+            onClick={() => onQuickSave(sessionDefaults)}>
+            ✓ Save session
+          </button>
+          <button className="btn-ghost" style={{ flex: 1.4, padding: "11px 0" }}
+            disabled={elapsed < 1}
+            onClick={() => onComplete(sessionDefaults)}>
+            📝 Add notes
+          </button>
+        </div>
+        <div className="small muted" style={{ textAlign: "center" }}>
+          {formatStopwatch(elapsed)} recorded ({actualHours}h). Focus time saves by itself every minute while the stopwatch runs.
+        </div>
+        {activeTask && (
+          <button className="btn-ghost" style={{ width: "100%", maxWidth: 420 }} onClick={clearTask}>
+            Clear selected task
+          </button>
         )}
       </div>
-
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn" style={{ flex: 2, padding: "11px 0" }} onClick={toggle}>
-          {running ? "⏸ Pause" : elapsed > 0 ? "▶ Resume" : "▶ Start"}
-        </button>
-        <button className="btn-ghost" style={{ flex: 1, padding: "11px 0" }} onClick={lap} disabled={elapsed < 1}
-          title="Mark a lap without stopping the stopwatch">
-          ⚑ Lap
-        </button>
-        <button className="btn-ghost" style={{ flex: 1, padding: "11px 0" }} onClick={reset}>↺ Reset</button>
-      </div>
-
-      {laps.length > 0 && (
-        <div style={{ marginTop: 14, maxHeight: 150, overflowY: "auto" }}>
-          {laps.map((total, i) => i).reverse().map((i) => {
-            const prev = i > 0 ? laps[i - 1] : 0;
-            return (
-              <div key={i} className="row between small" style={{ padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
-                <span className="muted">Lap {i + 1}</span>
-                <span>{formatStopwatch(laps[i] - prev)} <span className="muted">· total {formatStopwatch(laps[i])}</span></span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="row" style={{ gap: 8, marginTop: 12 }}>
-        <button className="btn" style={{ flex: 2, padding: "11px 0" }}
-          disabled={elapsed < 1}
-          onClick={() => onQuickSave(sessionDefaults)}>
-          ✓ Save session
-        </button>
-        <button className="btn-ghost" style={{ flex: 1.4, padding: "11px 0" }}
-          disabled={elapsed < 1}
-          onClick={() => onComplete(sessionDefaults)}>
-          📝 Add notes
-        </button>
-      </div>
-      <div className="small muted" style={{ marginTop: 8, textAlign: "center" }}>
-        {formatStopwatch(elapsed)} recorded ({actualHours}h). Focus time saves by itself every minute while the stopwatch runs.
-      </div>
-      {activeTask && (
-        <button className="btn-ghost" style={{ width: "100%", marginTop: 8 }} onClick={clearTask}>
-          Clear selected task
-        </button>
-      )}
     </Card>
   );
 }
