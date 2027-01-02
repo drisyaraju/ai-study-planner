@@ -78,5 +78,6 @@ export default function useStopwatch() {
 
   const reset = useCallback(() => update({ running: false, startedAt: 0, elapsed: 0 }), [update]);
 
-  return { running: sw.running, elapsed: Math.floor(elapsed), toggle, reset };
+  const wholeElapsed = Math.floor(elapsed);
+  return { running: sw.running, elapsed: wholeElapsed, started: sw.running || wholeElapsed > 0, toggle, reset };
 }

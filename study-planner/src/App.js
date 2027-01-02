@@ -239,9 +239,9 @@ export default function App() {
         </button>
       )}
 
-      {page !== "focus" && stopwatch.running && (
+      {page !== "focus" && stopwatch.started && (
         <button
-          className={`timer-chip stopwatch-chip running ${pomodoro.started ? "stacked" : ""}`}
+          className={`timer-chip stopwatch-chip ${stopwatch.running ? "running" : ""} ${pomodoro.started ? "stacked" : ""}`}
           onClick={() => setPage("focus")}
           title="Open the stopwatch"
           aria-label={`Stopwatch, ${formatStopwatch(stopwatch.elapsed)}. Open Focus page`}>
