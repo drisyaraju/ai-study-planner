@@ -393,6 +393,9 @@ class StudySession(db.Model):
     concepts_understood = db.Column(db.Text, nullable=False, default="")
     struggled_with = db.Column(db.Text, nullable=False, default="")
     needs_revision = db.Column(db.Boolean, nullable=False, default=False)
+    # True for time saved by the Focus stopwatch while it still runs. The full
+    # session is logged later with the normal session form and gets the points.
+    autosaved = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime(timezone=True), default=_now)
 
     user = db.relationship("User", back_populates="sessions")
@@ -415,6 +418,7 @@ class StudySession(db.Model):
             "concepts_understood": self.concepts_understood,
             "struggled_with": self.struggled_with,
             "needs_revision": self.needs_revision,
+            "autosaved": bool(self.autosaved),
             "created_at": _iso(self.created_at),
         }
 

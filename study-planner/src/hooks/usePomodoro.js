@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiPost, apiPostKeepalive } from "../services/api";
 import {
-  CLAIM_KEY, MIN_AUTOSAVE_SECONDS, PRESETS, STORAGE_KEY,
-  catchUp, defaultState, durationsFor, normalizeState, normalizeTask,
+  CLAIM_KEY, CUSTOM_LIMITS, CUSTOM_PRESET_INDEX, MIN_AUTOSAVE_SECONDS, PRESETS, STORAGE_KEY,
+  catchUp, clampMinutes, defaultState, durationsFor, normalizeState, normalizeTask,
 } from "../utils/pomodoro";
 
 let audioCtx = null;
@@ -262,16 +262,37 @@ export default function usePomodoro({ activeTask }) {
     }
     getAudio();
     requestNotifyPermission();
-    const d = durationsFor(cur.presetIndex);
+    const d = durationsFor(cur.presetIndex, cur);
     const remaining = cur.remaining > 0 ? cur.remaining : d[cur.phase];
     commit({ ...cur, running: true, endAt: now + remaining * 1000, remaining, lastTickAt: now });
+  }, [commit, handleFinished]);
+
+  // Pause only. Used when the stopwatch starts, so the two timers never run together.
+  const pause = useCallback(() => {
+    const cur = stateRef.current;
+    if (!cur.running) return;
+    const now = Date.now();
+    const { state: next, finished } = catchUp(cur, now);
+    if (finished) {
+      commit(next);
+      handleFinished(finished);
+      return;
+    }
+    commit({ ...next, running: false, endAt: null, lastTickAt: now });
   }, [commit, handleFinished]);
 
   const reset = useCallback(() => {
     const cur = stateRef.current;
     const seconds = cur.unsavedSeconds;
     const task = cur.task;
-    commit({ ...defaultState(), presetIndex: cur.presetIndex, task: cur.task, lastTickAt: Date.now() });
+    commit({
+      ...defaultState(),
+      presetIndex: cur.presetIndex,
+      customStudy: cur.customStudy,
+      customShortBreak: cur.customShortBreak,
+      task: cur.task,
+      lastTickAt: Date.now(),
+    });
     if (seconds >= MIN_AUTOSAVE_SECONDS) {
       showNotice(`Saved ${roundHours(seconds)}h of focus time.`);
       persistFocus(seconds, task);
@@ -283,13 +304,37 @@ export default function usePomodoro({ activeTask }) {
     const cur = stateRef.current;
     const seconds = cur.unsavedSeconds;
     const task = cur.task;
-    const d = durationsFor(index);
-    commit({ ...defaultState(), presetIndex: index, task: cur.task, remaining: d.study, lastTickAt: Date.now() });
+    const d = durationsFor(index, cur);
+    commit({
+      ...defaultState(),
+      presetIndex: index,
+      customStudy: cur.customStudy,
+      customShortBreak: cur.customShortBreak,
+      task: cur.task,
+      remaining: d.study,
+      lastTickAt: Date.now(),
+    });
     if (seconds >= MIN_AUTOSAVE_SECONDS) {
       showNotice(`Saved ${roundHours(seconds)}h of focus time.`);
       persistFocus(seconds, task);
     }
   }, [commit, persistFocus, showNotice]);
+
+  // Set the Custom preset lengths (minutes). If the timer has not started its
+  // first block yet, the new length shows on the clock right away.
+  const setCustom = useCallback((study, shortBreak) => {
+    const cur = stateRef.current;
+    const next = {
+      ...cur,
+      customStudy: clampMinutes(study, ...CUSTOM_LIMITS.study, cur.customStudy),
+      customShortBreak: clampMinutes(shortBreak, ...CUSTOM_LIMITS.shortBreak, cur.customShortBreak),
+    };
+    const d = durationsFor(cur.presetIndex, next);
+    if (cur.presetIndex === CUSTOM_PRESET_INDEX && !cur.running && cur.focusSeconds < 1 && cur.phase === "study") {
+      next.remaining = d.study;
+    }
+    commit(next);
+  }, [commit]);
 
   // Called after a manual "Complete & log session" so the same time is not saved twice.
   const markLogged = useCallback(() => {
@@ -311,7 +356,7 @@ export default function usePomodoro({ activeTask }) {
   }, [persistFocus]);
 
   const preset = PRESETS[state.presetIndex] || PRESETS[0];
-  const durations = durationsFor(state.presetIndex);
+  const durations = durationsFor(state.presetIndex, state);
   const timeLeft = state.remaining;
   const progress = Math.max(0, Math.min(1, 1 - timeLeft / durations[state.phase]));
   const started = state.running || timeLeft < durations[state.phase] || state.focusSeconds > 0;
@@ -328,8 +373,10 @@ export default function usePomodoro({ activeTask }) {
     progress,
     started,
     toggle,
+    pause,
     reset,
     switchPreset,
+    setCustom,
     markLogged,
     stopAndSave,
     notice,

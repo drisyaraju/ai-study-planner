@@ -1,4 +1,4 @@
-import { catchUp, defaultState, durationsFor, formatClock, normalizeState } from "./pomodoro";
+import { CUSTOM_PRESET_INDEX, catchUp, defaultState, durationsFor, formatClock, normalizeState } from "./pomodoro";
 
 function runningState(now, phase = "study", presetIndex = 0) {
   const d = durationsFor(presetIndex);
@@ -93,4 +93,26 @@ test("formatClock pads minutes and seconds", () => {
   expect(formatClock(0)).toBe("00:00");
   expect(formatClock(65)).toBe("01:05");
   expect(formatClock(25 * 60)).toBe("25:00");
+});
+
+test("custom preset uses the user's focus and break minutes", () => {
+  expect(durationsFor(CUSTOM_PRESET_INDEX, { customStudy: 40, customShortBreak: 8 })).toEqual({
+    study: 40 * 60, shortBreak: 8 * 60, longBreak: 24 * 60,
+  });
+  // Values outside the limits are clamped.
+  expect(durationsFor(CUSTOM_PRESET_INDEX, { customStudy: 999, customShortBreak: 0 })).toEqual({
+    study: 180 * 60, shortBreak: 1 * 60, longBreak: 3 * 60,
+  });
+  // Other presets ignore the custom values.
+  expect(durationsFor(0, { customStudy: 40, customShortBreak: 8 })).toEqual({
+    study: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60,
+  });
+});
+
+test("normalizeState keeps valid custom lengths", () => {
+  const state = normalizeState({ presetIndex: CUSTOM_PRESET_INDEX, customStudy: 45, customShortBreak: 10 });
+  expect(state.presetIndex).toBe(CUSTOM_PRESET_INDEX);
+  expect(state.customStudy).toBe(45);
+  expect(state.customShortBreak).toBe(10);
+  expect(state.remaining).toBe(45 * 60);
 });

@@ -41,6 +41,9 @@ _COLUMN_UPGRADES = {
         ("quiet_start", "VARCHAR(5) NOT NULL DEFAULT ''"),
         ("quiet_end", "VARCHAR(5) NOT NULL DEFAULT ''"),
     ],
+    "study_sessions": [
+        ("autosaved", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ],
 }
 
 

@@ -5,15 +5,37 @@ export const PRESETS = [
   { label: "Classic", study: 25, shortBreak: 5, longBreak: 15 },
   { label: "Short", study: 15, shortBreak: 3, longBreak: 10 },
   { label: "Deep Work", study: 50, shortBreak: 10, longBreak: 20 },
+  { label: "Custom", study: 30, shortBreak: 5, longBreak: 15 },
 ];
+
+// Index of the Custom preset in PRESETS.
+export const CUSTOM_PRESET_INDEX = PRESETS.length - 1;
+export const CUSTOM_LIMITS = { study: [1, 180], shortBreak: [1, 60] };
 
 export const STORAGE_KEY = "adaptive_study_pomodoro";
 export const CLAIM_KEY = "adaptive_study_pomodoro_claim";
 // Focus time below this many seconds is not saved on its own.
 export const MIN_AUTOSAVE_SECONDS = 60;
 
-export function durationsFor(presetIndex) {
+export function clampMinutes(value, min, max, fallback) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+// `custom` holds the Custom preset lengths in minutes: { customStudy, customShortBreak }.
+export function durationsFor(presetIndex, custom) {
   const p = PRESETS[presetIndex] || PRESETS[0];
+  if (presetIndex === CUSTOM_PRESET_INDEX) {
+    const def = PRESETS[CUSTOM_PRESET_INDEX];
+    const studyMin = clampMinutes(custom && custom.customStudy, ...CUSTOM_LIMITS.study, def.study);
+    const shortMin = clampMinutes(custom && custom.customShortBreak, ...CUSTOM_LIMITS.shortBreak, def.shortBreak);
+    return {
+      study: studyMin * 60,
+      shortBreak: shortMin * 60,
+      longBreak: Math.min(60, shortMin * 3) * 60,
+    };
+  }
   return { study: p.study * 60, shortBreak: p.shortBreak * 60, longBreak: p.longBreak * 60 };
 }
 
@@ -28,6 +50,8 @@ export function defaultState() {
     completedBlocks: 0,
     focusSeconds: 0,
     unsavedSeconds: 0,
+    customStudy: PRESETS[CUSTOM_PRESET_INDEX].study,
+    customShortBreak: PRESETS[CUSTOM_PRESET_INDEX].shortBreak,
     task: null,
   };
 }
@@ -47,7 +71,9 @@ export function normalizeState(raw) {
   if (!raw || typeof raw !== "object") return base;
   const num = (v, fallback) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback);
   const presetIndex = Number.isInteger(raw.presetIndex) && PRESETS[raw.presetIndex] ? raw.presetIndex : 0;
-  const d = durationsFor(presetIndex);
+  const customStudy = clampMinutes(raw.customStudy, ...CUSTOM_LIMITS.study, PRESETS[CUSTOM_PRESET_INDEX].study);
+  const customShortBreak = clampMinutes(raw.customShortBreak, ...CUSTOM_LIMITS.shortBreak, PRESETS[CUSTOM_PRESET_INDEX].shortBreak);
+  const d = durationsFor(presetIndex, { customStudy, customShortBreak });
   const phase = ["study", "shortBreak", "longBreak"].includes(raw.phase) ? raw.phase : "study";
   const endAt = typeof raw.endAt === "number" && Number.isFinite(raw.endAt) ? raw.endAt : null;
   const running = Boolean(raw.running) && endAt !== null;
@@ -63,6 +89,8 @@ export function normalizeState(raw) {
     completedBlocks: Math.floor(num(raw.completedBlocks, 0)),
     focusSeconds,
     unsavedSeconds: Math.min(num(raw.unsavedSeconds, 0), focusSeconds),
+    customStudy,
+    customShortBreak,
     task: normalizeTask(raw.task),
   };
 }
@@ -112,7 +140,7 @@ export function catchUp(state, now) {
   }
 
   const ended = state.phase;
-  const d = durationsFor(state.presetIndex);
+  const d = durationsFor(state.presetIndex, state);
   const savedSeconds = ended === "study" ? unsavedSeconds : 0;
   if (ended === "study") completedBlocks += 1;
   const nextPhase = ended === "study"

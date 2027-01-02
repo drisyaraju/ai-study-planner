@@ -47,7 +47,19 @@ export default function App() {
   const [showReminders, setShowReminders] = useState(false);
   const [browserReminders, setBrowserReminders] = useState(false);
   const pomodoro = usePomodoro({ activeTask });
-  const stopwatch = useStopwatch();
+  const stopwatch = useStopwatch({ activeTask });
+
+  // Only one timer runs at a time. Starting one pauses the other.
+  const togglePomodoro = () => {
+    if (!pomodoro.running) stopwatch.pause();
+    pomodoro.toggle();
+  };
+  const toggleStopwatch = () => {
+    if (!stopwatch.running) pomodoro.pause();
+    stopwatch.toggle();
+  };
+  const pomodoroActions = { ...pomodoro, toggle: togglePomodoro };
+  const stopwatchActions = { ...stopwatch, toggle: toggleStopwatch };
   const reminders = useReminders({ enabled: Boolean(user) && browserReminders });
 
   useEffect(() => {
@@ -162,6 +174,7 @@ export default function App() {
 
   const logout = async () => {
     pomodoro.stopAndSave();
+    stopwatch.stopAndSave();
     setShowReminders(false);
     // Remove this browser's push subscription so reminders stop after logout.
     try { await unsubscribeFromPush(); } catch (e) { /* ignore */ }
@@ -227,28 +240,41 @@ export default function App() {
         </div>
       </header>
 
-      {page !== "focus" && pomodoro.started && (
-        <button
-          className={`timer-chip ${pomodoro.running ? "running" : ""}`}
-          onClick={() => setPage("focus")}
-          title="Open the Focus timer"
-          aria-label={`Pomodoro timer, ${formatClock(pomodoro.timeLeft)} left. Open Focus page`}>
-          <span className="timer-dot" />
-          <span>{formatClock(pomodoro.timeLeft)}</span>
-          <span className="timer-chip-label">{pomodoro.phase === "study" ? "Focus" : "Break"}</span>
-        </button>
-      )}
-
-      {page !== "focus" && stopwatch.started && (
-        <button
-          className={`timer-chip stopwatch-chip ${stopwatch.running ? "running" : ""} ${pomodoro.started ? "stacked" : ""}`}
-          onClick={() => setPage("focus")}
-          title="Open the stopwatch"
-          aria-label={`Stopwatch, ${formatStopwatch(stopwatch.elapsed)}. Open Focus page`}>
-          <span className="timer-dot" />
-          <span>{formatStopwatch(stopwatch.elapsed)}</span>
-          <span className="timer-chip-label">Stopwatch</span>
-        </button>
+      {page !== "focus" && (pomodoro.started || stopwatch.started) && (
+        <div className="timer-chip-stack">
+          {pomodoro.started && (
+            <div className={`timer-chip ${pomodoro.running ? "running" : ""}`}>
+              <button className="timer-chip-main" onClick={() => setPage("focus")}
+                title="Open the Focus timer"
+                aria-label={`Pomodoro timer, ${formatClock(pomodoro.timeLeft)} left. Open Focus page`}>
+                <span className="timer-dot" />
+                <span>{formatClock(pomodoro.timeLeft)}</span>
+                <span className="timer-chip-label">{pomodoro.phase === "study" ? "Focus" : "Break"}</span>
+              </button>
+              <button className="timer-chip-toggle" onClick={pomodoroActions.toggle}
+                title={pomodoro.running ? "Pause the Pomodoro timer" : "Start the Pomodoro timer"}
+                aria-label={pomodoro.running ? "Pause the Pomodoro timer" : "Start the Pomodoro timer"}>
+                {pomodoro.running ? "⏸" : "▶"}
+              </button>
+            </div>
+          )}
+          {stopwatch.started && (
+            <div className={`timer-chip ${stopwatch.running ? "running" : ""}`}>
+              <button className="timer-chip-main" onClick={() => setPage("focus")}
+                title="Open the stopwatch"
+                aria-label={`Stopwatch, ${formatStopwatch(stopwatch.elapsed)}. Open Focus page`}>
+                <span className="timer-dot" />
+                <span>{formatStopwatch(stopwatch.elapsed)}</span>
+                <span className="timer-chip-label">Stopwatch</span>
+              </button>
+              <button className="timer-chip-toggle" onClick={stopwatchActions.toggle}
+                title={stopwatch.running ? "Pause the stopwatch" : "Start the stopwatch"}
+                aria-label={stopwatch.running ? "Pause the stopwatch" : "Start the stopwatch"}>
+                {stopwatch.running ? "⏸" : "▶"}
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {(pomodoro.notice || reminders.notices.length > 0) && (
@@ -315,8 +341,8 @@ export default function App() {
           key={`focus-${refreshKey}`}
           activeTask={activeTask}
           clearTask={() => setActiveTask(null)}
-          pomodoro={pomodoro}
-          stopwatch={stopwatch}
+          pomodoro={pomodoroActions}
+          stopwatch={stopwatchActions}
         />
       )}
       {page === "analytics" && (

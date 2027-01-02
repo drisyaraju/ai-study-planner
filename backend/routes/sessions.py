@@ -94,6 +94,72 @@ def log_session():
     }), 201
 
 
+@sessions_bp.post("/autosave")
+@login_required
+def autosave_focus():
+    """Add stopwatch focus time to one auto-saved session for today.
+
+    The Focus stopwatch calls this every minute and when the page closes. The
+    auto-saved session gets no points. The full session is logged later with
+    the normal session form, and clear_autosave removes this row.
+    """
+    data = get_json()
+    seconds = number(data.get("seconds"), "seconds", 1, 3600)
+    subject = text(data.get("subject") or "General study", "subject", 160)
+    exam_name = text(data.get("exam") or "", "exam", 160, required=False)
+    session_type = data.get("session_type") or "study"
+    if session_type not in ("study", "revision"):
+        raise ApiError("'session_type' must be 'study' or 'revision'")
+
+    today = date.today()
+    session = (
+        StudySession.query.filter_by(
+            user_id=g.user.id,
+            date=today,
+            subject=subject,
+            exam=exam_name,
+            session_type=session_type,
+            autosaved=True,
+        )
+        .order_by(StudySession.id.desc())
+        .first()
+    )
+    if session is None:
+        session = StudySession(
+            user_id=g.user.id,
+            subject=subject,
+            exam=exam_name,
+            date=today,
+            planned_hours=0.0,
+            completed_hours=0.0,
+            self_rating=3,
+            session_type=session_type,
+            completion_rate=0.0,
+            duration_minutes=0,
+            autosaved=True,
+        )
+        db.session.add(session)
+
+    minutes_add = max(1, round(seconds / 60))
+    session.duration_minutes = min(1440, (session.duration_minutes or 0) + minutes_add)
+    hours = max(0.01, round(session.duration_minutes / 60, 2))
+    session.completed_hours = min(24.0, hours)
+    session.planned_hours = session.completed_hours
+    session.completion_rate = 1.0
+    db.session.commit()
+    return jsonify({"session": session.to_dict()}), 201
+
+
+@sessions_bp.delete("/autosave")
+@login_required
+def clear_autosave():
+    rows = StudySession.query.filter_by(user_id=g.user.id, autosaved=True).all()
+    for row in rows:
+        db.session.delete(row)
+    db.session.commit()
+    return jsonify({"success": True, "deleted": len(rows)})
+
+
 @sessions_bp.put("/<int:session_id>/note")
 @login_required
 def update_note(session_id):

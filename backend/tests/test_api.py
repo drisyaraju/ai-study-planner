@@ -275,3 +275,32 @@ def test_projects_require_login_and_are_private(client, auth):
     assert client.put(f"/api/projects/{project['id']}/todos/{todo['id']}", headers=other_auth, json={"completed": True}).status_code == 404
     assert client.delete(f"/api/projects/{project['id']}/todos/{todo['id']}", headers=other_auth).status_code == 404
     assert client.delete(f"/api/projects/{project['id']}", headers=other_auth).status_code == 404
+
+
+def test_stopwatch_autosave_adds_time_and_clears(client, auth):
+    assert client.post("/api/sessions/autosave", json={"seconds": 60}).status_code == 401
+
+    first = client.post("/api/sessions/autosave", headers=auth, json={
+        "seconds": 60, "subject": "Math", "session_type": "study",
+    })
+    assert first.status_code == 201
+    session = first.get_json()["session"]
+    assert session["autosaved"] is True
+    assert session["duration_minutes"] == 1
+    assert session["points_earned"] == 0
+
+    second = client.post("/api/sessions/autosave", headers=auth, json={
+        "seconds": 120, "subject": "Math", "session_type": "study",
+    })
+    again = second.get_json()["session"]
+    assert again["id"] == session["id"]
+    assert again["duration_minutes"] == 3
+    assert again["completed_hours"] == 0.05
+
+    listed = client.get("/api/sessions", headers=auth).get_json()["sessions"]
+    assert len(listed) == 1
+
+    cleared = client.delete("/api/sessions/autosave", headers=auth)
+    assert cleared.status_code == 200
+    assert cleared.get_json()["deleted"] == 1
+    assert client.get("/api/sessions", headers=auth).get_json()["sessions"] == []
