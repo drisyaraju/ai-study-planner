@@ -3,6 +3,55 @@ import { apiDelete, apiGet, apiPost } from "./services/api";
 import { Card, Loader, ErrorAlert, EmptyState, ProgressBar, SessionModal } from "./components/ui";
 import { CUSTOM_PRESET_INDEX, PRESETS, formatClock as formatTime } from "./utils/pomodoro";
 import { formatStopwatch } from "./hooks/useStopwatch";
+import { todayStr } from "./utils/date";
+
+// Turn a planned session from the dashboard into a task for the timers.
+function taskFromSession(s) {
+  return { subject: s.subject, exam: s.exam, hours: s.hours, type: s.type, date: todayStr() };
+}
+
+function TodayTasksCard({ today, activeTask, onPickTask, goTo }) {
+  const sessions = today?.sessions || [];
+  return (
+    <Card title="TODAY'S TASKS">
+      {!today ? (
+        <div className="small muted">Loading today's tasks...</div>
+      ) : sessions.length === 0 ? (
+        <div className="small muted">
+          No tasks planned for today.{" "}
+          {goTo && (
+            <button className="btn-ghost btn-sm" onClick={() => goTo("planner")}>Open Planner</button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="row between small muted" style={{ marginBottom: 6 }}>
+            <span>{today.completed_hours}h done of {today.planned_hours}h planned</span>
+            <span>{Math.round((today.progress || 0) * 100)}%</span>
+          </div>
+          <ProgressBar value={today.progress || 0} color="var(--green)" height={6} />
+          <div className="today-task-list">
+            {sessions.map((s, i) => {
+              const selected = Boolean(activeTask && activeTask.subject === s.subject && activeTask.exam === s.exam);
+              return (
+                <button key={i} className={`today-task ${selected ? "selected" : ""}`}
+                  onClick={() => { if (!selected) onPickTask(taskFromSession(s)); }}
+                  title={selected ? "Selected for your timer" : "Use this task for your timer"}
+                  aria-pressed={selected}>
+                  <span className="dot" style={{ background: s.color, width: 8, height: 8, flex: "none" }} />
+                  <span className="today-task-name">{s.subject}</span>
+                  <span className="tag tag-study">{s.type}</span>
+                  <span className="small muted">{s.hours}h</span>
+                  <span className="today-task-action">{selected ? "✓ Selected" : "▶ Start"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
 
 function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwatch, todayHours }) {
   const { running, elapsed, laps, toggle, lap, reset } = stopwatch;
@@ -163,7 +212,7 @@ function PomodoroTimer({ activeTask, clearTask, onComplete, pomodoro, todayHours
           </div>
         ) : (
           <div className="small muted" style={{ marginBottom: 14 }}>
-            No task selected. Pick "Start" on a planned task in the Planner, Calendar or Dashboard.
+            No task selected. Pick a task in Today's tasks above, or start now and add the subject when you save.
           </div>
         )}
 
@@ -343,22 +392,39 @@ function Rewards() {
   );
 }
 
-export default function Features({ activeTask, clearTask, pomodoro, stopwatch }) {
+export default function Features({ activeTask, clearTask, pomodoro, stopwatch, onPickTask, goTo }) {
   const [tab, setTab] = useState("pomodoro");
   const [modalDefaults, setModalDefaults] = useState(null);
   const [modalSource, setModalSource] = useState("pomodoro");
   const [message, setMessage] = useState("");
   const [saveError, setSaveError] = useState("");
-  const [todayHours, setTodayHours] = useState(null);
+  const [today, setToday] = useState(null);
+  const [nextChoice, setNextChoice] = useState(null);
+  const todayHours = today ? today.completed_hours : null;
 
   const loadToday = useCallback(async () => {
     try {
       const result = await apiGet("/dashboard");
-      setTodayHours(result.dashboard?.today?.completed_hours ?? 0);
+      const data = result.dashboard?.today || null;
+      if (data) setToday(data);
+      return data;
     } catch (e) {
       // today's total is optional; keep the last value
+      return null;
     }
   }, []);
+
+  // After a session saves, offer the other tasks planned for today.
+  const offerNextTask = (saved, todayData) => {
+    const sessions = todayData?.sessions || [];
+    const remaining = sessions.filter((s) => !(s.subject === saved?.subject && s.exam === saved?.exam));
+    setNextChoice({ tasks: remaining });
+  };
+
+  const pickTask = (task) => {
+    setNextChoice(null);
+    onPickTask(task);
+  };
 
   // Refresh the day total when the page opens and when a timer tab starts.
   useEffect(() => { loadToday(); }, [loadToday, tab]);
@@ -380,7 +446,8 @@ export default function Features({ activeTask, clearTask, pomodoro, stopwatch })
       clearTask();
       stopwatch.reset();
       flashMessage(`Session saved: +${result.points.points_earned} points. Progress updated.`);
-      loadToday();
+      const todayData = await loadToday();
+      offerNextTask({ subject: body.subject, exam: body.exam }, todayData);
     } catch (e) {
       setSaveError(`Could not save the session: ${e.message}`);
     }
@@ -404,13 +471,38 @@ export default function Features({ activeTask, clearTask, pomodoro, stopwatch })
       {message && <div className="alert alert-success">{message}</div>}
       {saveError && <ErrorAlert message={saveError} />}
 
+      {tab !== "rewards" && nextChoice && (
+        <div className="next-task-banner" role="status">
+          <strong>
+            ✓ Session saved.{" "}
+            {nextChoice.tasks.length > 0
+              ? "Do you want to start the next task?"
+              : "All today's tasks are done. Great work! 🎉"}
+          </strong>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            {nextChoice.tasks.map((s, i) => (
+              <button key={i} className="btn btn-sm" onClick={() => pickTask(taskFromSession(s))}>
+                ▶ {s.subject} · {s.hours}h
+              </button>
+            ))}
+            <button className="btn-ghost btn-sm" onClick={() => setNextChoice(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
+
+      {tab !== "rewards" && (
+        <div style={{ marginBottom: 16 }}>
+          <TodayTasksCard today={today} activeTask={activeTask} onPickTask={pickTask} goTo={goTo} />
+        </div>
+      )}
+
       {tab === "pomodoro" && (
         <>
           <PomodoroTimer activeTask={activeTask} clearTask={clearTask} todayHours={todayHours}
             onComplete={(d) => { setModalSource("pomodoro"); setModalDefaults(d); }} pomodoro={pomodoro} />
           {!activeTask && (
             <div style={{ marginTop: 14 }}>
-              <EmptyState icon="⏱️" text="Tip: open today's tasks to start a session from a planned task." />
+              <EmptyState icon="⏱️" text="Tip: pick a task in Today's tasks above to link your session to a planned subject." />
             </div>
           )}
         </>
@@ -422,7 +514,7 @@ export default function Features({ activeTask, clearTask, pomodoro, stopwatch })
             onComplete={(d) => { setModalSource("stopwatch"); setModalDefaults(d); setSaveError(""); }} />
           {!activeTask && (
             <div style={{ marginTop: 14 }}>
-              <EmptyState icon="⏲️" text="Tip: open today's tasks to start a session from a planned task." />
+              <EmptyState icon="⏲️" text="Tip: pick a task in Today's tasks above to link your session to a planned subject." />
             </div>
           )}
         </>
@@ -441,7 +533,8 @@ export default function Features({ activeTask, clearTask, pomodoro, stopwatch })
               pomodoro.markLogged();
             }
             flashMessage(`Session saved: +${result.points.points_earned} points. Progress updated.`);
-            loadToday();
+            const saved = result.session || modalDefaults || {};
+            loadToday().then((todayData) => offerNextTask({ subject: saved.subject, exam: saved.exam }, todayData));
           }} />
       )}
     </div>

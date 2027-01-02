@@ -341,6 +341,8 @@ export default function App() {
           key={`focus-${refreshKey}`}
           activeTask={activeTask}
           clearTask={() => setActiveTask(null)}
+          onPickTask={startTask}
+          goTo={setPage}
           pomodoro={pomodoroActions}
           stopwatch={stopwatchActions}
         />
