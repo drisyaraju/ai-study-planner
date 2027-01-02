@@ -1747,7 +1747,7 @@ input[type="checkbox"] {
     border-radius: 22px;
   }
 }
-/* ── Round stopwatch disc (soft pink glass look) ────── */
+/* ── Round stopwatch disc (soft lavender glass look) ── */
 
 .sw-wrap {
   display: flex;
@@ -1768,14 +1768,14 @@ input[type="checkbox"] {
   aspect-ratio: 1 / 1;
   padding: 24px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.45);
   background:
-    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 46%),
-    linear-gradient(160deg, #f6b1ba 0%, #e98b99 55%, #d97383 100%);
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(160deg, #a79bf0 0%, #8275de 50%, #6a5ecf 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -18px 36px rgba(176, 69, 90, 0.22),
-    0 18px 40px rgba(217, 115, 131, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -18px 36px rgba(64, 48, 150, 0.28),
+    0 18px 40px rgba(106, 94, 207, 0.32);
   text-align: center;
   transition: box-shadow 0.25s ease, transform 0.25s ease;
 }
@@ -1804,7 +1804,7 @@ input[type="checkbox"] {
   letter-spacing: 1px;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  text-shadow: 0 3px 10px rgba(157, 54, 74, 0.35);
+  text-shadow: 0 3px 10px rgba(58, 44, 140, 0.4);
 }
 
 .sw-today {
@@ -1822,19 +1822,19 @@ input[type="checkbox"] {
   border: none;
   border-radius: 999px;
   background: #fff;
-  color: #d4526b;
+  color: #6256c9;
   font-family: inherit;
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 1.5px;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(157, 54, 74, 0.25);
+  box-shadow: 0 8px 18px rgba(58, 44, 140, 0.28);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sw-start-btn:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 22px rgba(157, 54, 74, 0.32);
+  box-shadow: 0 12px 22px rgba(58, 44, 140, 0.36);
 }
 
 .sw-start-btn:active {
@@ -1878,14 +1878,14 @@ input[type="checkbox"] {
   width: min(340px, 86vw);
   height: 7px;
   border-radius: 999px;
-  background: #f4d9de;
+  background: var(--card-2);
   overflow: hidden;
 }
 
 .sw-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #f19ba8, #d96d82);
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
   transition: width 0.5s linear;
 }
 
@@ -1906,9 +1906,9 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
   padding: 5px 11px;
   border-radius: 999px;
-  background: #fde8ec;
-  border: 1px solid #f2c3cc;
-  color: #b0455a;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--accent);
 }
 
 .sw-save-row {
@@ -1924,8 +1924,8 @@ input[type="checkbox"] {
 }
 
 @keyframes swGlow {
-  0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -18px 36px rgba(176, 69, 90, 0.22), 0 18px 40px rgba(217, 115, 131, 0.32); }
-  50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -18px 36px rgba(176, 69, 90, 0.22), 0 20px 52px rgba(217, 115, 131, 0.5); }
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -18px 36px rgba(64, 48, 150, 0.28), 0 18px 40px rgba(106, 94, 207, 0.32); }
+  50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -18px 36px rgba(64, 48, 150, 0.28), 0 20px 52px rgba(106, 94, 207, 0.5); }
 }
 
 @media (prefers-reduced-motion: reduce) {
