@@ -3,6 +3,129 @@ import { apiGet } from "./services/api";
 import { Card, Loader, ErrorAlert, EmptyState, ProgressBar, SessionModal } from "./components/ui";
 import { PRESETS, formatClock as formatTime } from "./utils/pomodoro";
 
+const STOPWATCH_KEY = "adaptive_study_stopwatch";
+
+function readStopwatch() {
+  try {
+    const raw = window.localStorage.getItem(STOPWATCH_KEY);
+    if (!raw) return { running: false, startedAt: 0, elapsed: 0 };
+    const data = JSON.parse(raw);
+    const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    const running = Boolean(data.running) && num(data.startedAt) > 0;
+    return { running, startedAt: running ? data.startedAt : 0, elapsed: num(data.elapsed) };
+  } catch (e) {
+    return { running: false, startedAt: 0, elapsed: 0 };
+  }
+}
+
+function writeStopwatch(sw) {
+  try {
+    window.localStorage.setItem(STOPWATCH_KEY, JSON.stringify(sw));
+  } catch (e) {
+    // storage may be blocked; the stopwatch still works in memory
+  }
+}
+
+function formatStopwatch(totalSeconds) {
+  const safe = Math.max(0, Math.floor(totalSeconds || 0));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60).toString().padStart(2, "0");
+  const s = (safe % 60).toString().padStart(2, "0");
+  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
+}
+
+function useStopwatch() {
+  const [sw, setSw] = useState(readStopwatch);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Wall-clock time keeps the stopwatch correct when the tab is in the background.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    const onVisible = () => { if (document.visibilityState === "visible") setNow(Date.now()); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  const update = useCallback((next) => {
+    writeStopwatch(next);
+    setSw(next);
+  }, []);
+
+  const elapsed = sw.running ? sw.elapsed + Math.max(0, (now - sw.startedAt) / 1000) : sw.elapsed;
+  const toggle = () => {
+    const current = Date.now();
+    if (sw.running) {
+      update({ running: false, startedAt: 0, elapsed: sw.elapsed + Math.max(0, (current - sw.startedAt) / 1000) });
+    } else {
+      update({ running: true, startedAt: current, elapsed: sw.elapsed });
+    }
+  };
+  const reset = () => update({ running: false, startedAt: 0, elapsed: 0 });
+
+  return { running: sw.running, elapsed: Math.floor(elapsed), toggle, reset };
+}
+
+function StopwatchTimer({ activeTask, clearTask, onComplete, stopwatch }) {
+  const { running, elapsed, toggle, reset } = stopwatch;
+  const actualHours = Math.round((elapsed / 3600) * 100) / 100;
+  const plannedHours = activeTask ? Number(activeTask.hours) : (actualHours > 0 ? actualHours : 1);
+
+  return (
+    <Card title="STOPWATCH">
+      {activeTask ? (
+        <div style={{ background: "var(--accent-soft)", border: "1px solid var(--accent)", borderRadius: 10, padding: "10px 14px", marginBottom: 14 }}>
+          <div className="small muted">STUDYING FOR TODAY'S TASK</div>
+          <div className="row between" style={{ marginTop: 4 }}>
+            <strong>{activeTask.subject}</strong>
+            <span className="small">{activeTask.hours}h planned</span>
+          </div>
+          <div className="small muted">for: {activeTask.exam} · {activeTask.type}</div>
+        </div>
+      ) : (
+        <div className="small muted" style={{ marginBottom: 14 }}>
+          No task selected. Start the stopwatch now and add the subject when you log the session.
+        </div>
+      )}
+
+      <div style={{ textAlign: "center", margin: "24px 0 20px" }}>
+        <div className="mono-title" style={{ fontSize: 48, fontWeight: 700, color: "var(--accent)" }}>{formatStopwatch(elapsed)}</div>
+        <div className="small muted" style={{ marginTop: 4 }}>{running ? "Counting up" : elapsed > 0 ? "Paused" : "Ready"}</div>
+      </div>
+
+      <div className="row" style={{ gap: 10 }}>
+        <button className="btn" style={{ flex: 2, padding: "11px 0" }} onClick={toggle}>
+          {running ? "⏸ Pause" : elapsed > 0 ? "▶ Resume" : "▶ Start"}
+        </button>
+        <button className="btn-ghost" style={{ flex: 1, padding: "11px 0" }} onClick={reset}>↺ Reset</button>
+      </div>
+
+      <button className="btn" style={{ width: "100%", padding: "11px 0", marginTop: 12 }}
+        disabled={elapsed < 1}
+        onClick={() => onComplete({
+          subject: activeTask?.subject || "",
+          exam: activeTask?.exam || "",
+          planned_hours: plannedHours,
+          completed_hours: actualHours > 0 ? actualHours : plannedHours,
+          session_type: activeTask?.type || "study",
+          duration_minutes: Math.max(1, Math.round(elapsed / 60)),
+        })}>
+        ✓ Complete & log session
+      </button>
+      <div className="small muted" style={{ marginTop: 8, textAlign: "center" }}>
+        {formatStopwatch(elapsed)} recorded ({actualHours}h). Reset clears the stopwatch.
+      </div>
+      {activeTask && (
+        <button className="btn-ghost" style={{ width: "100%", marginTop: 8 }} onClick={clearTask}>
+          Clear selected task
+        </button>
+      )}
+    </Card>
+  );
+}
+
 function PomodoroTimer({ activeTask, clearTask, onComplete, pomodoro }) {
   const {
     preset, durations, timeLeft, running, focusSeconds, progress,
@@ -196,7 +319,9 @@ function Rewards() {
 export default function Features({ activeTask, clearTask, pomodoro }) {
   const [tab, setTab] = useState("pomodoro");
   const [modalDefaults, setModalDefaults] = useState(null);
+  const [modalSource, setModalSource] = useState("pomodoro");
   const [message, setMessage] = useState("");
+  const stopwatch = useStopwatch();
 
   return (
     <div className="page">
@@ -204,35 +329,47 @@ export default function Features({ activeTask, clearTask, pomodoro }) {
         <div>
           <div className="eyebrow">Focus</div>
           <h1 className="page-title">Focus & Rewards</h1>
-          <p className="page-sub">Run a Pomodoro timer, save notes, and collect points.</p>
+          <p className="page-sub">Run a Pomodoro timer or a stopwatch, save notes, and collect points.</p>
         </div>
         <div className="nav-pill nav">
           <button className={`nav-btn ${tab === "pomodoro" ? "active" : ""}`} onClick={() => setTab("pomodoro")}>⏱ Pomodoro</button>
+          <button className={`nav-btn ${tab === "stopwatch" ? "active" : ""}`} onClick={() => setTab("stopwatch")}>⏲ Stopwatch</button>
           <button className={`nav-btn ${tab === "rewards" ? "active" : ""}`} onClick={() => setTab("rewards")}>🏆 Rewards</button>
         </div>
       </div>
 
       {message && <div className="alert alert-success">{message}</div>}
 
-      {tab === "pomodoro" ? (
+      {tab === "pomodoro" && (
         <>
-          <PomodoroTimer activeTask={activeTask} clearTask={clearTask} onComplete={setModalDefaults} pomodoro={pomodoro} />
+          <PomodoroTimer activeTask={activeTask} clearTask={clearTask} onComplete={(d) => { setModalSource("pomodoro"); setModalDefaults(d); }} pomodoro={pomodoro} />
           {!activeTask && (
             <div style={{ marginTop: 14 }}>
               <EmptyState icon="⏱️" text="Tip: open today's tasks to start a session from a planned task." />
             </div>
           )}
         </>
-      ) : (
-        <Rewards />
       )}
+      {tab === "stopwatch" && (
+        <>
+          <StopwatchTimer activeTask={activeTask} clearTask={clearTask} stopwatch={stopwatch}
+            onComplete={(d) => { setModalSource("stopwatch"); setModalDefaults(d); }} />
+          {!activeTask && (
+            <div style={{ marginTop: 14 }}>
+              <EmptyState icon="⏲️" text="Tip: open today's tasks to start a session from a planned task." />
+            </div>
+          )}
+        </>
+      )}
+      {tab === "rewards" && <Rewards />}
 
       {modalDefaults && (
         <SessionModal defaults={modalDefaults} onClose={() => setModalDefaults(null)}
           onSaved={(result) => {
             setModalDefaults(null);
             clearTask();
-            pomodoro.markLogged();
+            if (modalSource === "stopwatch") stopwatch.reset();
+            else pomodoro.markLogged();
             setMessage(`Session saved: +${result.points.points_earned} points. Progress updated.`);
             setTimeout(() => setMessage(""), 3500);
           }} />
