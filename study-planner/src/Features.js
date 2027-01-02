@@ -65,11 +65,9 @@ function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwa
     session_type: activeTask?.type || "study",
     duration_minutes: Math.max(1, Math.round(elapsed / 60)),
   };
-  // The ring fills once per minute, like the second hand of a watch.
-  const dialRadius = 88;
-  const dialLength = 2 * Math.PI * dialRadius;
+  // The bar fills once per minute, like the second hand of a watch.
   const sweep = (elapsed % 60) / 60;
-  const ticks = Array.from({ length: 60 }, (_, i) => i);
+  const statusText = running ? "COUNTING UP" : elapsed > 0 ? "PAUSED" : "READY";
 
   return (
     <Card title="STOPWATCH">
@@ -89,48 +87,37 @@ function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwa
       )}
 
       <div className="sw-wrap">
-        <div className={`sw-dial ${running ? "running" : ""}`}>
-          <span className="sw-crown" aria-hidden="true" />
-          <svg className="sw-ring" viewBox="0 0 240 240" aria-hidden="true">
-            <defs>
-              <linearGradient id="sw-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="var(--accent)" />
-                <stop offset="100%" stopColor="#f472b6" />
-              </linearGradient>
-            </defs>
-            <circle cx="120" cy="120" r="104" className="sw-ring-bg" />
-            {ticks.map((i) => (
-              <line key={i} x1="120" y1={i % 5 === 0 ? 14 : 18} x2="120" y2={i % 5 === 0 ? 25 : 22}
-                className={`sw-tick ${i % 5 === 0 ? "major" : ""}`}
-                transform={`rotate(${i * 6} 120 120)`} />
-            ))}
-            <circle cx="120" cy="120" r={dialRadius} className="sw-ring-track" />
-            <circle cx="120" cy="120" r={dialRadius} className={`sw-ring-fill ${running ? "pulse" : ""}`}
-              strokeDasharray={dialLength} strokeDashoffset={dialLength * (1 - sweep)}
-              transform="rotate(-90 120 120)" />
-          </svg>
-          <div className="sw-center">
-            <div className="mono-title sw-time">{formatStopwatch(elapsed)}</div>
-            <div className="sw-status">{running ? "Counting up" : elapsed > 0 ? "Paused" : "Ready"}</div>
-            {todayHours !== null && (
-              <div className="sw-today">Today: {todayHours}h focused</div>
+        <div className={`sw-disc ${running ? "running" : ""}`}>
+          <span className="sw-pill">STOPWATCH · {statusText}</span>
+          <div className="mono-title sw-time">{formatStopwatch(elapsed)}</div>
+          {todayHours !== null && (
+            <div className="sw-today">Today: {todayHours}h focused</div>
+          )}
+          <button className="sw-start-btn" onClick={toggle}
+            title={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}
+            aria-label={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}>
+            {running ? "PAUSE" : elapsed > 0 ? "RESUME" : "START"}
+          </button>
+          <div className="sw-icon-row">
+            <button className="sw-icon-btn" onClick={lap} disabled={elapsed < 1}
+              title="Mark a lap without stopping the stopwatch" aria-label="Mark a lap">
+              ⚑
+            </button>
+            <button className="sw-icon-btn" onClick={reset}
+              title="Reset the stopwatch" aria-label="Reset the stopwatch">
+              ↺
+            </button>
+            {activeTask && (
+              <button className="sw-icon-btn" onClick={clearTask}
+                title="Clear the selected task" aria-label="Clear the selected task">
+                ✕
+              </button>
             )}
           </div>
         </div>
 
-        <div className="sw-controls">
-          <button className="sw-side-btn" onClick={lap} disabled={elapsed < 1}
-            title="Mark a lap without stopping the stopwatch" aria-label="Mark a lap">
-            ⚑<span>LAP</span>
-          </button>
-          <button className={`sw-main-btn ${running ? "running" : ""}`} onClick={toggle}
-            title={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}
-            aria-label={running ? "Pause the stopwatch" : elapsed > 0 ? "Resume the stopwatch" : "Start the stopwatch"}>
-            {running ? "⏸" : "▶"}
-          </button>
-          <button className="sw-side-btn" onClick={reset} title="Reset the stopwatch" aria-label="Reset the stopwatch">
-            ↺<span>RESET</span>
-          </button>
+        <div className="sw-bar" aria-hidden="true">
+          <div className="sw-bar-fill" style={{ width: `${Math.round(sweep * 100)}%` }} />
         </div>
 
         {laps.length > 0 && (
@@ -161,11 +148,6 @@ function StopwatchTimer({ activeTask, clearTask, onComplete, onQuickSave, stopwa
         <div className="small muted" style={{ textAlign: "center" }}>
           {formatStopwatch(elapsed)} recorded ({actualHours}h). Focus time saves by itself every minute while the stopwatch runs.
         </div>
-        {activeTask && (
-          <button className="btn-ghost" style={{ width: "100%", maxWidth: 420 }} onClick={clearTask}>
-            Clear selected task
-          </button>
-        )}
       </div>
     </Card>
   );
