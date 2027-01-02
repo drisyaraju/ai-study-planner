@@ -2,71 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "./services/api";
 import { Card, Loader, ErrorAlert, EmptyState, ProgressBar, SessionModal } from "./components/ui";
 import { PRESETS, formatClock as formatTime } from "./utils/pomodoro";
-
-const STOPWATCH_KEY = "adaptive_study_stopwatch";
-
-function readStopwatch() {
-  try {
-    const raw = window.localStorage.getItem(STOPWATCH_KEY);
-    if (!raw) return { running: false, startedAt: 0, elapsed: 0 };
-    const data = JSON.parse(raw);
-    const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-    const running = Boolean(data.running) && num(data.startedAt) > 0;
-    return { running, startedAt: running ? data.startedAt : 0, elapsed: num(data.elapsed) };
-  } catch (e) {
-    return { running: false, startedAt: 0, elapsed: 0 };
-  }
-}
-
-function writeStopwatch(sw) {
-  try {
-    window.localStorage.setItem(STOPWATCH_KEY, JSON.stringify(sw));
-  } catch (e) {
-    // storage may be blocked; the stopwatch still works in memory
-  }
-}
-
-function formatStopwatch(totalSeconds) {
-  const safe = Math.max(0, Math.floor(totalSeconds || 0));
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60).toString().padStart(2, "0");
-  const s = (safe % 60).toString().padStart(2, "0");
-  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
-}
-
-function useStopwatch() {
-  const [sw, setSw] = useState(readStopwatch);
-  const [now, setNow] = useState(() => Date.now());
-
-  // Wall-clock time keeps the stopwatch correct when the tab is in the background.
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 500);
-    const onVisible = () => { if (document.visibilityState === "visible") setNow(Date.now()); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-
-  const update = useCallback((next) => {
-    writeStopwatch(next);
-    setSw(next);
-  }, []);
-
-  const elapsed = sw.running ? sw.elapsed + Math.max(0, (now - sw.startedAt) / 1000) : sw.elapsed;
-  const toggle = () => {
-    const current = Date.now();
-    if (sw.running) {
-      update({ running: false, startedAt: 0, elapsed: sw.elapsed + Math.max(0, (current - sw.startedAt) / 1000) });
-    } else {
-      update({ running: true, startedAt: current, elapsed: sw.elapsed });
-    }
-  };
-  const reset = () => update({ running: false, startedAt: 0, elapsed: 0 });
-
-  return { running: sw.running, elapsed: Math.floor(elapsed), toggle, reset };
-}
+import { formatStopwatch } from "./hooks/useStopwatch";
 
 function StopwatchTimer({ activeTask, clearTask, onComplete, stopwatch }) {
   const { running, elapsed, toggle, reset } = stopwatch;
@@ -316,12 +252,11 @@ function Rewards() {
   );
 }
 
-export default function Features({ activeTask, clearTask, pomodoro }) {
+export default function Features({ activeTask, clearTask, pomodoro, stopwatch }) {
   const [tab, setTab] = useState("pomodoro");
   const [modalDefaults, setModalDefaults] = useState(null);
   const [modalSource, setModalSource] = useState("pomodoro");
   const [message, setMessage] = useState("");
-  const stopwatch = useStopwatch();
 
   return (
     <div className="page">

@@ -10,6 +10,7 @@ import Groups from "./Groups";
 import Todos from "./Todos";
 import { api, apiGet, apiPost, apiPut, getToken, setToken } from "./services/api";
 import usePomodoro from "./hooks/usePomodoro";
+import useStopwatch, { formatStopwatch } from "./hooks/useStopwatch";
 import useReminders from "./hooks/useReminders";
 import RemindersModal from "./components/RemindersModal";
 import { registerServiceWorker, syncPushSubscription, unsubscribeFromPush } from "./services/push";
@@ -46,6 +47,7 @@ export default function App() {
   const [showReminders, setShowReminders] = useState(false);
   const [browserReminders, setBrowserReminders] = useState(false);
   const pomodoro = usePomodoro({ activeTask });
+  const stopwatch = useStopwatch();
   const reminders = useReminders({ enabled: Boolean(user) && browserReminders });
 
   useEffect(() => {
@@ -237,6 +239,18 @@ export default function App() {
         </button>
       )}
 
+      {page !== "focus" && stopwatch.running && (
+        <button
+          className={`timer-chip stopwatch-chip running ${pomodoro.started ? "stacked" : ""}`}
+          onClick={() => setPage("focus")}
+          title="Open the stopwatch"
+          aria-label={`Stopwatch, ${formatStopwatch(stopwatch.elapsed)}. Open Focus page`}>
+          <span className="timer-dot" />
+          <span>{formatStopwatch(stopwatch.elapsed)}</span>
+          <span className="timer-chip-label">Stopwatch</span>
+        </button>
+      )}
+
       {(pomodoro.notice || reminders.notices.length > 0) && (
         <div className="toast-stack">
           {pomodoro.notice && (
@@ -302,6 +316,7 @@ export default function App() {
           activeTask={activeTask}
           clearTask={() => setActiveTask(null)}
           pomodoro={pomodoro}
+          stopwatch={stopwatch}
         />
       )}
       {page === "analytics" && (

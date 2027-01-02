@@ -1405,6 +1405,11 @@ input[type="checkbox"] {
   border-color: transparent;
 }
 
+/* Lift the stopwatch chip above the Pomodoro chip when both are shown. */
+.timer-chip.stacked {
+  bottom: 70px;
+}
+
 .timer-dot {
   width: 7px;
   height: 7px;
@@ -1487,6 +1492,9 @@ input[type="checkbox"] {
     height: 36px;
     padding: 0 13px;
     font-size: 12px;
+  }
+  .timer-chip.stacked {
+    bottom: 56px;
   }
   .toast-stack {
     left: 12px;
